@@ -1,0 +1,9 @@
+{
+  "connectors": {
+    "claude.ai Gmail": "OFF",
+    "claude.ai Google Calendar": "OFF",
+    "claude.ai Google Drive": "OFF",
+    "claude.ai Slack": "ON",
+    "claude.ai Atlassian Rovo": "ON"
+  }
+}

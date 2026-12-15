@@ -1,0 +1,12 @@
+{
+  "name": "token-diet-tools",
+  "description": "Token-saving hooks, skills and an output style for Claude Code",
+  "owner": { "name": "youjaewoong" },
+  "plugins": [
+    {
+      "name": "token-diet",
+      "source": "./",
+      "description": "Measure where tokens go, prune by real usage, dedupe hook injection, guard irreversible git commands"
+    }
+  ]
+}

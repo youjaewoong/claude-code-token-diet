@@ -1,0 +1,11 @@
+{
+  "name": "token-diet",
+  "displayName": "Token Diet",
+  "version": "0.2.0",
+  "description": "Cut Claude Code token usage: injection dedupe hook, irreversible-git guard, measure/prune/lean-agents skills, concise Korean output style",
+  "author": { "name": "youjaewoong" },
+  "homepage": "https://github.com/youjaewoong/claude-code-token-diet",
+  "repository": "https://github.com/youjaewoong/claude-code-token-diet",
+  "license": "MIT",
+  "keywords": ["tokens", "context", "hooks", "prompt-caching", "subagents"]
+}
