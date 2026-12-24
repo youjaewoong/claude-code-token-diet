@@ -2,7 +2,7 @@
 
 **Your CLAUDE.md grew back. Block the commit that does it.**
 
-`tools/token_ceiling.py` puts a size ceiling on the instruction files a session always loads (CLAUDE.md, AGENTS.md, agent definitions), rejects a commit that grows them past it, and lowers the ceiling after you trim. Python 3.9+ standard library only.
+`tools/token_ceiling.py` puts a size ceiling on your instruction files (CLAUDE.md, AGENTS.md, agent definitions) and rejects a commit that grows them past it. After a trim, `--ratchet` lowers the ceiling. Python 3.9+ standard library only.
 
 ```
 $ git commit -m "add one more rule"
@@ -36,7 +36,7 @@ EOF
 chmod +x .git/hooks/pre-commit
 ```
 
-A commit is rejected only if all three are true: it touches a listed file, the listed files end above the ceiling, and they are larger than in the last commit. So a cleanup that is still over the ceiling goes through. After a cleanup, lower the ceiling:
+A commit is rejected only if all three are true: it touches a listed file, the listed files end above the ceiling, and they are larger than in the last commit. So a cleanup that is still over the ceiling goes through. The one exception: if `.token-ceiling.json` is missing or invalid, the hook fails every commit, so commit that file. After a cleanup, lower the ceiling:
 
 ```
 $ python3 ~/claude-code-token-diet/tools/token_ceiling.py --ratchet
@@ -47,6 +47,7 @@ ceiling lowered: files_bytes 6,000 -> 5,500
 What it does not do:
 
 - It counts bytes, not tokens.
+- It counts whole files. Of an agent definition, only the name, description and tool list load in every session; the prompt loads when the agent runs, but growing it counts too.
 - It only counts files listed in `.token-ceiling.json`, inside the repository. It does not follow `@` imports.
 - `--init` lists only the default files that exist at that moment. Add the others to `files` yourself.
 - List real files, not symlinks. A symlink is measured as its target on disk but as a short link path in a commit, so growth behind it can pass.
@@ -87,7 +88,7 @@ What this repository adds is the part that runs later: a commit-time check, whic
 
 ![/context before and after, author's environment](docs/assets/context-before-after.svg)
 
-Measured in the author's environment for v0.2.0 (see [how to measure](#measure-it-yourself)). **Installing the plugin does not produce these numbers.** They are the combined result of changes made in that environment, including hand edits to instruction files and agent definitions.
+Measured in the author's environment (see [how to measure](#measure-it-yourself)). The [changelog](CHANGELOG.md) records a new measurement for 0.2.0 only for the first call and `/context`; the other rows are earlier figures. **Installing the plugin does not produce these numbers.** They are the combined result of changes made in that environment, including hand edits to instruction files and agent definitions.
 
 | What | Before | After |
 | --- | --- | --- |

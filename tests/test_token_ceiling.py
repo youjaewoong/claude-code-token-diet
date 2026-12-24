@@ -107,6 +107,7 @@ class SubfolderTest(RepoCase):
 
     def test_single_star_stays_in_one_folder_everywhere(self):
         self.assertEqual(self.totals(["CLAUDE.md", ".claude/agents/*.md"]), (1300, 1300, 1300))
+        self.assertEqual(self.totals([".claude/*/*"]), (300, 300, 300))  # 패턴보다 깊은 파일은 빠진다
 
     def test_double_star_counts_subfolders_everywhere(self):
         self.assertEqual(self.totals(["CLAUDE.md", ".claude/agents/**/*.md"]), (1800, 1800, 1800))
