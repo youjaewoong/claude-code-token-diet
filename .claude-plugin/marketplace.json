@@ -1,12 +1,12 @@
 {
   "name": "token-diet-tools",
-  "description": "Token-saving hooks, skills and an output style for Claude Code",
+  "description": "Keep Claude Code instruction files from growing back, and trim session tokens",
   "owner": { "name": "youjaewoong" },
   "plugins": [
     {
       "name": "token-diet",
       "source": "./",
-      "description": "Measure where tokens go, prune by real usage, dedupe hook injection, guard irreversible git commands"
+      "description": "Commit-time size ceiling for instruction files, token diagnosis, usage-based pruning, hook injection dedupe, irreversible-git guard"
     }
   ]
 }

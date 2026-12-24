@@ -28,6 +28,11 @@ CACHE_MAX_AGE_SEC = 7 * 24 * 3600
 SESSION_RE = re.compile(r"[\w-]+")
 
 
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
+
+
 def default_cache_dir():
     return os.environ.get("CLAUDE_TOKEN_DIET_CACHE") or os.path.join(
         os.path.expanduser("~"), ".cache", "claude-code-token-diet")
@@ -116,13 +121,16 @@ def render(session_id, blocks, cache_dir=None, every=DEFAULT_EVERY):
                 and isinstance(old.get("t"), int) and 0 <= turn - old["t"] < every)
         if same:
             new_saved[key] = old
-            parts.append("[%s] 변경 없음 (전문은 %d턴 전)" % (key, turn - old["t"]))
+            ago = turn - old["t"]
+            unit = "turn" if ago == 1 else "turns"
+            parts.append(L("[%s] unchanged (full text %d %s ago)" % (key, ago, unit),
+                           "[%s] 변경 없음 (전문은 %d턴 전)" % (key, ago)))
         else:
             new_saved[key] = {"h": digest, "t": turn}
             parts.append(text)
     for key in saved:
         if key not in blocks:
-            parts.append("[%s] 해제됨 (더는 적용하지 않는다)" % key)
+            parts.append(L("[%s] removed (no longer applies)", "[%s] 해제됨 (더는 적용하지 않는다)") % key)
     _write_cache(path, turn, new_saved)
     _prune(cache_dir)
     return "\n\n".join(parts)
@@ -139,9 +147,10 @@ def reset(session_id, cache_dir=None):
 
 
 def main(argv=None, stdin=None, stdout=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=L("UserPromptSubmit hook: do not inject the same block again every turn.",
+                                                   "UserPromptSubmit 훅 예제: 매 턴 같은 안내 블록을 다시 넣지 않는다."))
     ap.add_argument("--blocks-dir", default=DEFAULT_BLOCKS_DIR)
-    ap.add_argument("--every", type=int, default=DEFAULT_EVERY, help="N턴마다 전문을 다시 넣는다(기본 %d)" % DEFAULT_EVERY)
+    ap.add_argument("--every", type=int, default=DEFAULT_EVERY, help=L("send the full text again every N turns (default: %d)", "N턴마다 전문을 다시 넣는다(기본 %d)") % DEFAULT_EVERY)
     args = ap.parse_args(argv)
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     try:

@@ -1,6 +1,6 @@
 ---
 name: lean-agents
-description: Keep Claude Code agent definitions cheap: minimal tool lists, omitClaudeMd, merge or split, one-level evaluation.
+description: "Keep Claude Code agent definitions cheap: minimal tool lists, omitClaudeMd, merge or split, one-level evaluation."
 disable-model-invocation: true
 ---
 

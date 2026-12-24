@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 450" width="880" height="450" role="img" aria-label="/context token usage by category, before 72.3k and after 53.4k tokens">
-<title>/context usage by category: 72.3k to 53.4k tokens</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 476" width="880" height="476" role="img" aria-label="/context token usage by category in the author's environment, before 72.3k and after 53.4k tokens">
+<title>/context usage by category in the author's environment: 72.3k to 53.4k tokens</title>
 <style>
 .bg{fill:#0d1117}.bar{fill:#f0883e}.bar2{fill:#3fb950}
 text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#c9d1d9}
@@ -11,7 +11,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .sh{transform-box:fill-box;transform-origin:0 50%}
 @media (prefers-reduced-motion:reduce){.fb,.fa,.sh{animation:none}.fb{opacity:0}.fa{opacity:1}}
 .s0{animation:s0 10s ease-in-out infinite}@keyframes s0{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(1.0370)}96%,100%{transform:scaleX(1)}}.s1{animation:s1 10s ease-in-out infinite}@keyframes s1{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.6471)}96%,100%{transform:scaleX(1)}}.s2{animation:s2 10s ease-in-out infinite}@keyframes s2{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.6250)}96%,100%{transform:scaleX(1)}}.s3{animation:s3 10s ease-in-out infinite}@keyframes s3{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.9474)}96%,100%{transform:scaleX(1)}}.s4{animation:s4 10s ease-in-out infinite}@keyframes s4{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.6000)}96%,100%{transform:scaleX(1)}}.s5{animation:s5 10s ease-in-out infinite}@keyframes s5{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.6301)}96%,100%{transform:scaleX(1)}}.s6{animation:s6 10s ease-in-out infinite}@keyframes s6{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.5918)}96%,100%{transform:scaleX(1)}}.s7{animation:s7 10s ease-in-out infinite}@keyframes s7{0%,26%{transform:scaleX(1)}38%,90%{transform:scaleX(0.8765)}96%,100%{transform:scaleX(1)}}</style>
-<rect class="bg" width="880" height="450" rx="10"/>
+<rect class="bg" width="880" height="476" rx="10"/>
 <circle cx="24" cy="22" r="6" fill="#ff5f56"/><circle cx="44" cy="22" r="6" fill="#ffbd2e"/><circle cx="64" cy="22" r="6" fill="#27c93f"/>
 <text class="title" x="84" y="27">claude -p "/context"</text>
 <text class="dim" x="24" y="62">Estimated usage by category (tokens counted in the total)</text>
@@ -54,4 +54,5 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 <text class="fb b big" x="330" y="398">72.3k</text><text class="fa a big" x="330" y="398">53.4k</text>
 <text x="24" y="428">First call, fresh session</text>
 <text class="fb b big" x="330" y="430">123.0k</text><text class="fa a big" x="330" y="430">67.0k</text>
+<text class="dim" x="24" y="458">One environment, not from installing the plugin alone. The two drops differ; see README.</text>
 </svg>

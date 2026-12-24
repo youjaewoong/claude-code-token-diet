@@ -4,6 +4,7 @@ import os
 import sys
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import irreversible_git_guard as g  # noqa: E402
 
@@ -83,14 +84,14 @@ class MainTest(unittest.TestCase):
         decision = json.loads(out)["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "ask")
         self.assertEqual(decision["hookEventName"], "PreToolUse")
-        self.assertIn("강제 push", decision["permissionDecisionReason"])
+        self.assertIn("force push (-f)", decision["permissionDecisionReason"])
 
     def test_deny_mode_exits_2(self):
         rc, out, err = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "git branch -D x"}},
                                      "--mode", "deny")
         self.assertEqual(rc, 2)
         self.assertEqual(out, "")
-        self.assertIn("브랜치", err)
+        self.assertIn("local branch force delete", err)
 
     def test_safe_command_is_silent(self):
         rc, out, err = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}})

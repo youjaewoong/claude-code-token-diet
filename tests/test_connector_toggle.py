@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import connector_toggle as ct  # noqa: E402
 
@@ -85,7 +86,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(saved["env"], {"K": "한글"})
         self.assertEqual(saved["deniedMcpServers"], [{"serverName": "claude.ai Gmail"}])
         rc, text = self.run_main("--apply")
-        self.assertIn("바뀔 내용 없음", text)
+        self.assertIn("nothing to change", text)
 
     def test_broken_settings_is_not_overwritten(self):
         os.makedirs(os.path.dirname(self.settings))
@@ -100,7 +101,7 @@ class MainTest(unittest.TestCase):
         os.remove(self.cfg)
         rc, text = self.run_main()
         self.assertEqual(rc, 2)
-        self.assertIn("파일이 없습니다", text)
+        self.assertIn("file not found", text)
 
 
 if __name__ == "__main__":

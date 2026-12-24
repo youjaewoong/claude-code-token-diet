@@ -4,6 +4,22 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Changed
+
+- **Breaking:** tool output, `--help`, errors, the dedupe hook's notes and the git guard's approval prompt are English by default. Set `TOKEN_DIET_LANG=ko` for Korean.
+- **Breaking:** JSON output uses fixed codes: `verdict` is `first`, `ok` or `regression`; `unused[].kind` is `mcp_server`, `agent` or `skill`.
+- **Breaking:** in `.token-ceiling.json`, `*` no longer crosses `/` in any mode, and `**` matches subfolders. A config from 0.2.0 with `.claude/agents/*.md` does not count agents in subfolders: change it to `.claude/agents/**/*.md` and check the ceiling. `--init` now writes that pattern.
+- README leads with the commit gate. The -46% figure moved to the results section with its limits, and the comparison with `/doctor`, `/skill-doctor` and `/usage` is stated.
+- `settings/settings.example.json` no longer sets `BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS` to their default values.
+
+### Fixed
+
+- The ceiling gate measured the index and HEAD with a different matching rule than the worktree, so agent files in subfolders could get a commit within the ceiling rejected.
+- The ceiling gate let growth through a symlink such as `CLAUDE.md -> AGENTS.md`: the index and HEAD counted the link text instead of the target. All three now count a linked file's target once, including targets outside the patterns. Linked folders and links that lead outside the repository are no longer counted. If your ceiling counted a link and its target twice, run `--ratchet`.
+- The `lean-agents` skill description was not valid YAML.
+
 ## [0.2.0] - 2026-12-16
 
 ### Changed

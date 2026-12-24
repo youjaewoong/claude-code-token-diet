@@ -32,7 +32,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/token_diet.py"
 | --- | --- | --- |
 | claude.ai connector | list it OFF in `connectors.json`, then `python3 "${CLAUDE_PLUGIN_ROOT}/tools/connector_toggle.py" --config connectors.json` (dry-run), then `--apply` | writes `deniedMcpServers`; new sessions only |
 | Unused built-in tool | add to `permissions.deny` | see `settings/settings.example.json` |
-| Huge tool output | `BASH_MAX_OUTPUT_LENGTH`, `MAX_MCP_OUTPUT_TOKENS` in `env` | stops one big output being re-read every turn |
+| Huge tool output | `BASH_MAX_OUTPUT_LENGTH`, `MAX_MCP_OUTPUT_TOKENS` in `env` | only a value below the default (30000 characters, 25000 tokens) changes anything |
 | Unused skill | `skillOverrides` with `"user-invocable-only"` | hides it from the model list; `/name` still works |
 | Unused agent | delete it or merge it (see the `lean-agents` skill) | |
 | Instruction files | delete lines the model follows without them; move rationale to a linked doc | |
