@@ -6,7 +6,7 @@
 
 설정 파일 .token-ceiling.json (저장소 루트, --init 으로 현재 값에서 만든다):
   {
-    "files": ["CLAUDE.md", "AGENTS.md", ".claude/agents/*.md"],   # 매 세션 읽히는 파일(글롭)
+    "files": ["CLAUDE.md", "AGENTS.md", ".claude/agents/**/*.md"],  # 매 세션 읽히는 파일(글롭: * 는 / 를 넘지 않고 ** 는 하위 폴더 전부)
     "ceilings": {"files_bytes": 24000, "first_call_tokens": 69300},
     "first_call_noise_pct": 3                                      # 첫 호출 토큰 측정 잡음 허용(%)
   }
@@ -26,6 +26,7 @@ import fnmatch
 import glob
 import json
 import os
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ import sys
 CONFIG_NAME = ".token-ceiling.json"
 K_FILES, K_FIRST = "files_bytes", "first_call_tokens"
 LABELS = {K_FILES: "상시 로딩 파일 합계(B)", K_FIRST: "첫 호출 입력 토큰"}
-DEFAULT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/agents/*.md"]
+DEFAULT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/agents/**/*.md"]  # Claude Code 는 agents 하위 폴더도 읽는다
 
 
 class ConfigError(Exception):
@@ -74,15 +75,31 @@ def _git(repo, *args):
     return proc.stdout
 
 
+def _match_parts(parts, pats):
+    """glob.glob(recursive=True) 와 같은 규칙: * 는 / 를 넘지 않고, ** 는 폴더 0개 이상, 점 파일은 점 패턴만."""
+    if not pats:
+        return not parts
+    hidden = bool(parts) and parts[0].startswith(".")
+    if pats[0] == "**":
+        return _match_parts(parts, pats[1:]) or (bool(parts) and not hidden and _match_parts(parts[1:], pats))
+    return (bool(parts) and (not hidden or pats[0].startswith(".")) and fnmatch.fnmatchcase(parts[0], pats[0])
+            and _match_parts(parts[1:], pats[1:]))
+
+
 def _matches(path, globs):
-    return any(fnmatch.fnmatchcase(path, g) for g in globs)
+    """git 이 준 경로용. 작업 트리(_expand)와 같은 파일을 골라야 게이트와 표의 합계가 같다."""
+    return any(_match_parts(path.split("/"), posixpath.normpath(g).split("/")) for g in globs)
+
+
+def _expand(repo, pattern):
+    return glob.glob(os.path.join(glob.escape(repo), pattern), recursive=True)
 
 
 def worktree_sizes(repo, globs):
     """{상대 경로: 바이트} 작업 트리 기준(세션이 실제로 읽는 것)."""
     out = {}
     for g in globs:
-        for p in glob.glob(os.path.join(repo, g)):
+        for p in _expand(repo, g):
             if os.path.isfile(p):
                 out[os.path.relpath(p, repo)] = os.path.getsize(p)
     return out
@@ -194,7 +211,7 @@ def main(argv=None, out=None, first_call_fn=first_call_tokens):
         if os.path.exists(path):
             print("이미 있습니다: %s (덮어쓰지 않음)" % path, file=out)
             return 2
-        files = [g for g in DEFAULT_FILES if glob.glob(os.path.join(repo, g))] or ["CLAUDE.md"]
+        files = [g for g in DEFAULT_FILES if _expand(repo, g)] or ["CLAUDE.md"]
         total = sum(worktree_sizes(repo, files).values())
         if total <= 0:
             print("상시 로딩 파일을 찾지 못했습니다. %s 의 files 를 직접 적어 만드세요." % CONFIG_NAME, file=out)

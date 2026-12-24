@@ -91,6 +91,48 @@ class StagedGateTest(RepoCase):
         self.assertEqual(tc.main(["--repo", self.repo, "--staged"], out=io.StringIO()), 0)
 
 
+class SubfolderTest(RepoCase):
+    """작업 트리와 커밋 내용을 같은 글롭 규칙으로 센다."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(".claude/agents/a.md", "x" * 300)
+        self.write(".claude/agents/team/b.md", "y" * 500)
+        self.stage(".claude")
+        git(self.repo, "commit", "-q", "-m", "agents")
+
+    def totals(self, globs):
+        return tuple(sum(f(self.repo, globs).values()) for f in (tc.worktree_sizes, tc.index_sizes, tc.head_sizes))
+
+    def test_single_star_stays_in_one_folder_everywhere(self):
+        self.assertEqual(self.totals(["CLAUDE.md", ".claude/agents/*.md"]), (1300, 1300, 1300))
+
+    def test_double_star_counts_subfolders_everywhere(self):
+        self.assertEqual(self.totals(["CLAUDE.md", ".claude/agents/**/*.md"]), (1800, 1800, 1800))
+
+    def test_dot_files_and_dot_slash_agree(self):
+        self.write(".claude/agents/.draft.md", "z" * 70)
+        self.stage(".claude")
+        for globs, total in ((["./CLAUDE.md", ".claude/agents/*.md"], 1300), ([".claude/agents/.*.md"], 70)):
+            self.assertEqual(self.totals(globs)[:2], (total, total), globs)
+
+    def test_commit_within_ceiling_passes_after_init(self):
+        os.remove(self.cfg_path)
+        self.assertEqual(tc.main(["--repo", self.repo, "--init"], out=io.StringIO()), 0)
+        cfg = tc.load_config(self.cfg_path)
+        self.assertEqual(cfg["ceilings"]["files_bytes"], 1800)  # 하위 폴더 포함
+        self.write("CLAUDE.md", "a" * 900)
+        self.write(".claude/agents/team/b.md", "y" * 550)  # 합계 1750, 상한 안
+        self.stage("CLAUDE.md", ".claude")
+        self.assertEqual(tc.check_staged(self.repo, cfg), [])
+        self.assertEqual(tc.main(["--repo", self.repo], out=io.StringIO()), 0)
+
+    def test_uncounted_subfolder_does_not_block(self):
+        self.write(".claude/agents/team/b.md", "y" * 5000)
+        self.stage(".claude")
+        self.assertEqual(tc.check_staged(self.repo, tc.load_config(self.cfg_path)), [])
+
+
 class MeasureAndRatchetTest(RepoCase):
     def test_over_status_and_exit(self):
         self.write("CLAUDE.md", "a" * 1300)

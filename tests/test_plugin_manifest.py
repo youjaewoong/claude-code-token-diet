@@ -48,6 +48,15 @@ class PluginManifestTest(unittest.TestCase):
             self.assertTrue(fm["description"])
             self.assertLess(len(fm["description"]), 200)  # 설명은 세션마다 읽히므로 짧게
 
+    def test_frontmatter_is_valid_yaml(self):
+        """표준 라이브러리에는 YAML 이 없어, 따옴표 없는 값에 ': ' 나 ' #' 이 있는지만 본다(엄격한 파서가 못 읽거나 잘라 읽는 꼴)."""
+        paths = [os.path.join(ROOT, "skills", n, "SKILL.md") for n in os.listdir(os.path.join(ROOT, "skills"))]
+        paths.append(os.path.join(ROOT, "output-styles", "korean-dev-concise.md"))
+        for path in paths:
+            for key, value in frontmatter(path).items():
+                if not value.startswith(('"', "'")):
+                    self.assertNotRegex(value, r": | #", "%s: %s" % (path, key))
+
     def test_output_style_exists_with_frontmatter(self):
         fm = frontmatter(os.path.join(ROOT, "output-styles", "korean-dev-concise.md"))
         self.assertEqual(fm["name"], "korean-dev-concise")
