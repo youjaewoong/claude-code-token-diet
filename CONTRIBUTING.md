@@ -5,6 +5,7 @@ Thanks for helping. This is a small kit; the goal is to stay small, readable and
 ## Ground rules
 
 - Python 3.9+ standard library only. No third-party packages.
+- User-visible output is English, with Korean behind `TOKEN_DIET_LANG=ko`: write each message as `L(english, korean)`. `tests/test_language.py` checks this.
 - Every tool and hook has tests in `tests/` (`unittest`). A change without a test for the new behavior will be asked for one.
 - Tools that write files must be dry-run by default and require an explicit `--apply`, preserve unrelated keys, and write via a temp file + `os.replace`.
 - Hooks must fail safe: on a broken cache or unreadable input, give more context (never silently drop an instruction), and never block the user's prompt.
@@ -26,7 +27,7 @@ claude plugin validate .      # plugin + marketplace manifests
 
 ## Translations
 
-The README is English-first with a Korean version (`README.ko.md`). Tool messages and the pages under `docs/` are Korean today. Translations of `docs/` into English are very welcome: add `docs/en/<name>.md` and link it from the README.
+The README is English-first with a Korean version (`README.ko.md`). Tool output is English or Korean; the pages under `docs/` and the code comments are Korean today. Translations of `docs/` into English are very welcome: add `docs/en/<name>.md` and link it from the README.
 
 ## Reporting a problem
 

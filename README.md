@@ -1,8 +1,13 @@
 # claude-code-token-diet
 
-![/context before and after](docs/assets/context-before-after.svg)
+**Your CLAUDE.md grew back. Block the commit that does it.**
 
-**Cut a fresh Claude Code session's first call from 123.0k to 67.0k tokens (-46%) with hooks, settings and tools you can read in one sitting.**
+`tools/token_ceiling.py` puts a size ceiling on the instruction files a session always loads (CLAUDE.md, AGENTS.md, agent definitions), rejects a commit that grows them past it, and lowers the ceiling after you trim. Python 3.9+ standard library only.
+
+```
+$ git commit -m "add one more rule"
+token ceiling: always-loaded files total 6,240 B, over the ceiling of 6,000 B; last commit was 6,000 B (+240 B). Grew: CLAUDE.md +240. Trim as much elsewhere in this commit, or do not add the rule.
+```
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](https://www.python.org/)
@@ -11,43 +16,89 @@
 
 English | [한국어](README.ko.md)
 
-Every new Claude Code session, every turn and every agent evaluation re-reads the same instructions, tool lists and injected hints.
-This kit measures where those tokens go and removes the repeats. Python 3.9+ standard library only, no packages to install.
+The same kit also measures where a session's tokens go and helps you trim them.
 
-## Results
+## Quick start: keep instruction files from growing back
 
-Measured in the author's environment (see [how to measure](#measure-it-yourself)). Your numbers will differ.
+```
+git clone https://github.com/youjaewoong/claude-code-token-diet ~/claude-code-token-diet
+cd /path/to/your/repo
+python3 ~/claude-code-token-diet/tools/token_ceiling.py --init    # ceiling = current sizes
+```
 
-| What | Before | After |
-| --- | --- | --- |
-| First call of a fresh session | 123.0k tokens | **67.0k (-46%)** |
-| Same session as shown by `/context` | - | 53.4k |
-| Always-loaded instruction files | 104 KB | ~24 KB |
-| Hook injection, 2nd turn onward | 1,753 chars | **297 chars** |
-| Agent evaluation, per item | ~120k tokens | **~8k tokens** |
-| Verifier agent first call (screen-test tooling split into its own agent) | 13.8k | 9.0k |
+Then install the gate. This writes a new hook file; if you already have a pre-commit hook, add the `python3` line to it with `|| exit 1` at the end.
 
-## Quick start (30 seconds)
+```
+cat > .git/hooks/pre-commit <<'EOF'
+#!/bin/sh
+python3 "$HOME/claude-code-token-diet/tools/token_ceiling.py" --staged
+EOF
+chmod +x .git/hooks/pre-commit
+```
+
+A commit is rejected only if all three are true: it touches a listed file, the listed files end above the ceiling, and they are larger than in the last commit. So a cleanup that is still over the ceiling goes through. After a cleanup, lower the ceiling:
+
+```
+$ python3 ~/claude-code-token-diet/tools/token_ceiling.py --ratchet
+Always-loaded files (B)    5,500 / ceiling 6,000 -> under
+ceiling lowered: files_bytes 6,000 -> 5,500
+```
+
+What it does not do:
+
+- It counts bytes, not tokens.
+- It only counts files listed in `.token-ceiling.json`, inside the repository. It does not follow `@` imports.
+- `--init` lists only the default files that exist at that moment. Add the others to `files` yourself.
+- List real files, not symlinks. A symlink is measured as its target on disk but as a short link path in a commit, so growth behind it can pass.
+- The tool never raises a ceiling, but you can edit `.token-ceiling.json` by hand, and `git commit --no-verify` skips the hook.
+
+## Measure and trim
 
 ```
 /plugin marketplace add youjaewoong/claude-code-token-diet
 /plugin install token-diet@token-diet-tools
-/token-diet:diagnose        # see how many tokens you can cut in your own sessions
+/token-diet:diagnose        # list what you have not used in the last 30 days
 ```
 
-That installs three skills (`/token-diet:diagnose`, `/token-diet:token-diet`, `/token-diet:lean-agents`), the injection-dedupe and irreversible-git hooks, and the concise Korean output style. The dedupe hook does nothing until you put blocks in `~/.claude/inject-blocks/`, and the git guard asks before a force-push or branch delete.
+That installs three skills (`/token-diet:diagnose`, `/token-diet:token-diet`, `/token-diet:lean-agents`), the injection-dedupe and irreversible-git hooks, and a concise Korean output style that stays off unless you select it. The dedupe hook does nothing until you put blocks in `~/.claude/inject-blocks/`, and the git guard asks before a force-push or branch delete.
 
-To run the measuring tools from a clone instead (or without the plugin):
+To run the measuring tools from the clone instead:
 
 ```
-git clone https://github.com/youjaewoong/claude-code-token-diet
-cd claude-code-token-diet
-python3 tools/diagnose.py           # read-only: what can you switch off, and how many tokens it saves
+cd ~/claude-code-token-diet
+python3 tools/diagnose.py           # read-only: zero-call servers, skills and agents, ranked by definition size
 python3 tools/context_report.py     # where do your tokens go? (runs `claude -p "/context"`)
-python3 tools/token_diet.py         # record the total, list what to prune (changes nothing)
+python3 tools/token_diet.py         # record the total, list what to prune (changes no settings)
 ```
 
-Then pick the techniques below. Every tool that writes a file is dry-run by default and needs an explicit `--apply`.
+The token column of `diagnose.py` is an upper bound. MCP tools are [deferred by default](https://code.claude.com/docs/en/mcp), so only their names and server instructions are loaded and switching a server off can save much less. Re-measure to see the real difference. Every tool that changes your settings is dry-run by default and needs an explicit `--apply`.
+
+### Try the built-in commands first
+
+If you only want to find what you no longer use, Claude Code already does that ([docs](https://code.claude.com/docs/en/skills), checked 2026-12-24):
+
+- `/doctor`: flags unused skills, MCP servers and plugins against their context cost, proposes `CLAUDE.md` trims, and asks before changing anything.
+- `/skill-doctor`: what each skill costs and how often it is used.
+- `/usage`: on subscription plans, what counts against your limits, with recommendations.
+
+What this repository adds is the part that runs later: a commit-time check, which those docs do not describe. The `diagnose.py` report also lists unused agents.
+
+## Results
+
+![/context before and after, author's environment](docs/assets/context-before-after.svg)
+
+Measured in the author's environment for v0.2.0 (see [how to measure](#measure-it-yourself)). **Installing the plugin does not produce these numbers.** They are the combined result of changes made in that environment, including hand edits to instruction files and agent definitions.
+
+| What | Before | After |
+| --- | --- | --- |
+| First call of a fresh session | 123.0k tokens | 67.0k (-46%) |
+| Same session as shown by `/context` | 72.3k | 53.4k |
+| Always-loaded instruction files | 104 KB | ~24 KB |
+| Hook injection, 2nd turn onward | 1,753 chars | 297 chars |
+| Agent evaluation, per item | ~120k tokens | ~8k tokens |
+| Verifier agent first call (screen-test tooling split into its own agent) | 13.8k | 9.0k |
+
+Known gap: the first call dropped by 56.0k, but the `/context` total dropped by only 18.9k. We cannot explain the difference, so treat the -46% as one unreplicated measurement, not as a saving to expect.
 
 ## The techniques
 
@@ -55,17 +106,17 @@ Then pick the techniques below. Every tool that writes a file is dry-run by defa
 | --- | --- | --- |
 | 1 | Replace repeated hook-injected blocks with a one-line "unchanged" | [`hooks/inject_dedupe.py`](hooks/inject_dedupe.py) |
 | 2 | Turn off claude.ai connectors you do not use | [`tools/connector_toggle.py`](tools/connector_toggle.py) |
-| 3 | Remove unused built-in tools and cap big outputs | [`settings/settings.example.json`](settings/settings.example.json) |
+| 3 | Remove unused built-in tools | [`settings/settings.example.json`](settings/settings.example.json) |
 | 4 | Trim always-loaded instructions, then ratchet the size so it cannot creep back | [`tools/token_ceiling.py`](tools/token_ceiling.py) |
 | 5 | Measure daily, tolerate noise, prune by real usage logs | [`tools/token_diet.py`](tools/token_diet.py), [docs](docs/usage-pruning.md) |
 | 6 | Lean agents: minimal tool lists, `omitClaudeMd`, one-level evaluation | [`skills/lean-agents/SKILL.md`](skills/lean-agents/SKILL.md) |
 
-Also included: a concise Korean output style ([`output-styles/korean-dev-concise.md`](output-styles/korean-dev-concise.md)) and an approval guard for irreversible git commands ([`hooks/irreversible_git_guard.py`](hooks/irreversible_git_guard.py), [docs](docs/guards.md)).
+Also included: an optional concise Korean output style ([`output-styles/korean-dev-concise.md`](output-styles/korean-dev-concise.md)) and an approval guard for irreversible git commands ([`hooks/irreversible_git_guard.py`](hooks/irreversible_git_guard.py), [docs](docs/guards.md)).
 
 ### 1. Hook injection dedupe
 
 Many setups re-inject the same rules on every prompt (`UserPromptSubmit` hook). `inject_dedupe.py` hashes each block per session:
-same content becomes a one-liner such as `[rules] 변경 없음 (전문은 3턴 전)` ("unchanged, full text 3 turns ago"), and the full text comes back on the first turn, right after a compact, and every N turns (`--every`, default 10).
+same content becomes a one-liner such as `[rules] unchanged (full text 3 turns ago)`, and the full text comes back on the first turn, right after a compact, and every N turns (`--every`, default 10).
 If the cache file is missing or corrupt it falls back to the full text, so a hint is never silently lost.
 
 Put each block in `~/.claude/inject-blocks/<name>.md`, then register the hook in `~/.claude/settings.json`:
@@ -93,33 +144,22 @@ python3 tools/connector_toggle.py --config connectors.json            # dry-run 
 python3 tools/connector_toggle.py --config connectors.json --apply    # write ~/.claude/settings.json
 ```
 
-### 3. Unused tools and output caps
+### 3. Unused built-in tools
 
-Merge `permissions.deny`, `env` and `deniedMcpServers` from [`settings/settings.example.json`](settings/settings.example.json) into your settings.
+Merge `permissions.deny` and `deniedMcpServers` from [`settings/settings.example.json`](settings/settings.example.json) into your settings.
 `Workflow`, `ShareOnboardingGuide`, `ScheduleWakeup` are examples; deny only tools you do not use.
-`BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS` keep one huge output from being re-read on every later turn.
+To cap large outputs, `BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS` help only when set below their [defaults](https://code.claude.com/docs/en/env-vars) (30,000 characters and 25,000 tokens).
 
 ### 4. Token ceiling (ratchet + pre-commit gate)
 
-Instructions creep back one correction at a time. `token_ceiling.py` fixes a byte ceiling for your always-loaded files, blocks commits that grow past it, and lowers the ceiling whenever you shrink the files.
+Setup is in the [quick start](#quick-start-keep-instruction-files-from-growing-back). `files` takes globs: `*` stays inside one folder, `**` includes subfolders.
 
 ```
-python3 tools/token_ceiling.py --init                 # create .token-ceiling.json from current sizes
 python3 tools/token_ceiling.py                        # compare now vs ceiling
 python3 tools/token_ceiling.py --ratchet              # lower ceilings that are now too generous (never raises)
 ```
 
-Install the gate (if you already have a pre-commit hook, just add the `python3` line to it):
-
-```
-cat > .git/hooks/pre-commit <<'EOF'
-#!/bin/sh
-python3 /path/to/claude-code-token-diet/tools/token_ceiling.py --staged
-EOF
-chmod +x .git/hooks/pre-commit
-```
-
-The gate only rejects a commit that touches those files, ends above the ceiling, and is larger than HEAD. A commit that shrinks files while still over the ceiling passes, so cleanup is never blocked. `--first-call` also tracks the first-call token count (one real model call).
+`--first-call` also tracks the first-call token count (one real model call).
 
 ### 5. Daily diet with a regression tolerance
 
@@ -154,7 +194,7 @@ Measure before and after the same way. Run the unit tests with `python3 -m unitt
 
 ## FAQ
 
-**Will it break my setup?** Tools that write files are dry-run by default. `--apply` writes via a temp file and replace, preserves unrelated keys, and `token_diet.py --apply` restores a file if the measured total did not drop. Back up `~/.claude/settings.json` first anyway.
+**Will it break my setup?** Tools that change your settings are dry-run by default. `--apply` writes via a temp file and replace, preserves unrelated keys, and `token_diet.py --apply` restores a file if the measured total did not drop. Back up `~/.claude/settings.json` first anyway.
 
 **Does it need any packages?** No. Python 3.9+ standard library only.
 
@@ -166,7 +206,7 @@ Measure before and after the same way. Run the unit tests with `python3 -m unitt
 
 **Does it work on Windows?** Only POSIX (macOS/Linux) paths and shells were exercised. Reports and fixes welcome.
 
-**Are the docs and messages in English?** The README is English-first. Tool messages and the docs under `docs/` are currently Korean; translations are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+**What language is the output?** English. Set `TOKEN_DIET_LANG=ko` for Korean: export it in your shell (this also covers the git hook), or add `"env": {"TOKEN_DIET_LANG": "ko"}` to `~/.claude/settings.json` for Claude Code. The pages under `docs/` and the code comments are still Korean; translations are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **Hook and setting key names changed in my Claude Code version.** They can differ between versions. After applying, check with `/context` and `/hooks` that a change took effect.
 
@@ -182,7 +222,7 @@ tools/token_ceiling.py            size ceiling, ratchet, pre-commit gate
 tools/token_diet.py               daily measure, regression check, usage-based pruning
 settings/                         settings and connectors examples
 docs/                             guards, usage pruning
-output-styles/                    concise Korean developer output style
+output-styles/                    optional concise Korean developer output style
 tests/                            unittest suite
 ```
 
