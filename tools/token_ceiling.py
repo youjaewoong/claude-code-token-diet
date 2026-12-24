@@ -147,8 +147,12 @@ def _resolve(root, path, links):
         if part in ("", "."):
             continue
         if part == "..":
-            if not done:
-                return None
+            if not done:  # 저장소 밖으로 나갔다. ../<저장소>/… 처럼 되돌아오면 절대 경로 링크와 같게 본다
+                back = os.path.relpath(os.path.realpath(os.path.join(root, os.pardir, *todo)), root)
+                if back == os.pardir or back.startswith(os.pardir + os.sep):
+                    return None
+                todo = back.split(os.sep)
+                continue
             done.pop()
             continue
         target = links.get("/".join(done + [part]))
