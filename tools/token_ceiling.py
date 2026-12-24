@@ -23,7 +23,6 @@ pre-commit 에 걸기: .git/hooks/pre-commit 에  python3 /path/to/tools/token_c
 """
 import argparse
 import fnmatch
-import glob
 import json
 import os
 import posixpath
@@ -107,7 +106,23 @@ def _matches(path, globs):
 
 
 def _expand(repo, pattern):
-    return glob.glob(os.path.join(glob.escape(repo), pattern), recursive=True)
+    """작업 트리에서 패턴에 걸리는 경로. 커밋 내용과 같게 폴더 링크 안은 들어가지 않는다(고리에 멈추지 않는다)."""
+    parts = posixpath.normpath(pattern).split("/")
+    fixed = 0  # 앞쪽의 글자 그대로인 폴더에서 시작한다
+    while fixed < len(parts) - 1 and not any(c in parts[fixed] for c in "*?["):
+        fixed += 1
+    base = os.path.join(repo, *parts[:fixed])
+    if os.path.realpath(base) != os.path.normpath(os.path.join(os.path.realpath(repo), *parts[:fixed])):
+        return []
+    found = []
+    for folder, dirs, names in os.walk(base):  # followlinks=False
+        rel = os.path.relpath(folder, repo)
+        prefix = [] if rel == os.curdir else rel.split(os.sep)
+        if "**" not in parts and len(prefix) >= len(parts) - 1:
+            dirs[:] = []
+        dirs[:] = [d for d in dirs if d != ".git"]
+        found += [os.path.join(folder, n) for n in names if _match_parts(prefix + [n], parts)]
+    return found
 
 
 def worktree_sizes(repo, globs):
@@ -150,9 +165,9 @@ def _resolve(root, path, links):
 
 
 def _tree_sizes(repo, globs, entries):
-    """git 목록 [(mode, sha, 경로)] 을 작업 트리처럼 센다: 파일·폴더 링크를 따라가고 같은 파일은 한 번만."""
+    """git 목록 [(mode, sha, 경로)] 을 작업 트리처럼 센다: 파일 링크는 따라가고 같은 파일은 한 번만, 폴더 링크 안은 보지 않는다."""
     root = os.path.realpath(repo)
-    files, links, children = {}, {}, {}
+    files, links = {}, {}
     for mode, sha, path in entries:
         if mode == "160000":  # 서브모듈
             continue
@@ -160,25 +175,9 @@ def _tree_sizes(repo, globs, entries):
             links[path] = _git(repo, "cat-file", "blob", sha).decode("utf-8", "replace")
         else:
             files[path] = sha
-        parent = ""
-        for part in path.split("/"):
-            children.setdefault(parent, set()).add(part)
-            parent = posixpath.join(parent, part)
-    found = set()
-
-    def walk(seen_as, folder, inside):
-        for name in children.get(folder, ()):
-            shown = posixpath.join(seen_as, name)
-            real = _resolve(root, posixpath.join(folder, name), links)
-            if real in files:
-                if _matches(shown, globs):
-                    found.add(real)
-            elif real in children and real not in inside:  # 상위 폴더를 가리키는 링크는 다시 들어가지 않는다
-                walk(shown, real, inside | {real})
-
-    walk("", "", {""})
+    found = {_resolve(root, path, links) for path in list(files) + list(links) if _matches(path, globs)}
     out = {}
-    for path in found:
+    for path in found & set(files):
         size = _git(repo, "cat-file", "-s", files[path]).strip()
         if size.isdigit():
             out[path] = int(size)

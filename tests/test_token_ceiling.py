@@ -187,12 +187,25 @@ class SymlinkTest(RepoCase):
         self.commit()
         self.assert_totals(1000)
 
-    def test_linked_folder(self):
+    def test_linked_folders_are_not_followed_anywhere(self):
         self.write("shared/team/x.md", "x" * 1000)
         self.link(".claude/agents", "../shared")
         self.commit()
-        self.assert_totals(1000)
-        self.assert_growth_blocked("shared/team/x.md", 1300)
+        self.assert_totals(0)
+
+    def test_folder_link_loops_do_not_hang(self):
+        self.write("CLAUDE.md", "c" * 100)
+        self.link(".claude/agents/a", ".")
+        self.link(".claude/agents/b", ".")
+        self.link(".claude/agents/up", "..")
+        self.commit()
+        self.assert_totals(100)
+
+    def test_growth_reached_only_through_a_folder_link_is_counted_nowhere(self):
+        self.write(".claude/big/y.md", "y" * 900)
+        self.link(".claude/agents/up", "..")
+        self.commit()
+        self.assert_totals(0)
 
     def test_retargeting_a_link_to_a_bigger_file_is_blocked(self):
         self.write("docs/small.md", "s" * 1000)

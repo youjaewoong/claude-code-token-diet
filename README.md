@@ -50,7 +50,7 @@ What it does not do:
 - It counts whole files. Of an agent definition, only the name, description and tool list load in every session; the prompt loads when the agent runs, but growing it counts too.
 - It only counts files listed in `.token-ceiling.json`, inside the repository. It does not follow `@` imports.
 - `--init` lists only the default files that exist at that moment. Add the others to `files` yourself.
-- A symlink is counted as the file it points to, once, on disk and in a commit alike. A link that leads outside the repository is not counted.
+- A symlink is counted as the file it points to, once, on disk and in a commit alike. Linked folders are not followed (add the real path to `files`), and a link that leads outside the repository is not counted.
 - The tool never raises a ceiling, but you can edit `.token-ceiling.json` by hand, and `git commit --no-verify` skips the hook.
 
 ## Measure and trim

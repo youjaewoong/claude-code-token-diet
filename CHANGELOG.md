@@ -17,7 +17,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Fixed
 
 - The ceiling gate measured the index and HEAD with a different matching rule than the worktree, so agent files in subfolders could get a commit within the ceiling rejected.
-- The ceiling gate let growth through a symlink such as `CLAUDE.md -> AGENTS.md`: the index and HEAD counted the link text instead of the target. All three now count the target once, including targets outside the patterns and linked folders. Links that lead outside the repository are no longer counted. If your ceiling counted a link and its target twice, run `--ratchet`.
+- The ceiling gate let growth through a symlink such as `CLAUDE.md -> AGENTS.md`: the index and HEAD counted the link text instead of the target. All three now count a linked file's target once, including targets outside the patterns. Linked folders and links that lead outside the repository are no longer counted. If your ceiling counted a link and its target twice, run `--ratchet`.
 - The `lean-agents` skill description was not valid YAML.
 
 ## [0.2.0] - 2026-12-16
