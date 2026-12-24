@@ -50,7 +50,7 @@ What it does not do:
 - It counts whole files. Of an agent definition, only the name, description and tool list load in every session; the prompt loads when the agent runs, but growing it counts too.
 - It only counts files listed in `.token-ceiling.json`, inside the repository. It does not follow `@` imports.
 - `--init` lists only the default files that exist at that moment. Add the others to `files` yourself.
-- List real files, not symlinks. A symlink is measured as its target on disk but as a short link path in a commit, so growth behind it can pass.
+- A symlink is counted as the file it points to, once, on disk and in a commit alike. A link that leads outside the repository is not counted.
 - The tool never raises a ceiling, but you can edit `.token-ceiling.json` by hand, and `git commit --no-verify` skips the hook.
 
 ## Measure and trim
@@ -160,7 +160,7 @@ python3 tools/token_ceiling.py                        # compare now vs ceiling
 python3 tools/token_ceiling.py --ratchet              # lower ceilings that are now too generous (never raises)
 ```
 
-`--first-call` also tracks the first-call token count (one real model call).
+To cap the first-call token count too, create the config with `--init --first-call`, then pass `--first-call` when you want it measured (each time one real model call). The commit gate checks bytes only.
 
 ### 5. Daily diet with a regression tolerance
 

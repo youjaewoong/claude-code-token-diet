@@ -135,6 +135,87 @@ class SubfolderTest(RepoCase):
         self.assertEqual(tc.check_staged(self.repo, tc.load_config(self.cfg_path)), [])
 
 
+class SymlinkTest(RepoCase):
+    """링크는 대상 파일로 한 번만 세고, 작업 트리·인덱스·HEAD 가 같은 값을 낸다."""
+
+    GLOBS = ["CLAUDE.md", "AGENTS.md", ".claude/agents/**/*.md"]
+
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.repo, "CLAUDE.md"))
+        self.cfg["files"] = self.GLOBS
+
+    def link(self, rel, target):
+        p = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        os.symlink(target, p)
+
+    def commit(self):
+        self.stage("-A", "-f")  # 개인 전역 ignore 에 AGENTS.md 가 있어도 담는다
+        git(self.repo, "commit", "-q", "-m", "links")
+
+    def assert_totals(self, total, globs=None):
+        got = tuple(sum(f(self.repo, globs or self.GLOBS).values())
+                    for f in (tc.worktree_sizes, tc.index_sizes, tc.head_sizes))
+        self.assertEqual(got, (total, total, total))
+
+    def assert_growth_blocked(self, rel, size):
+        self.write(rel, "g" * size)
+        self.stage(rel)
+        problems = tc.check_staged(self.repo, self.cfg)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(rel + " +", problems[0])
+
+    def test_link_and_target_are_counted_once(self):
+        self.write("AGENTS.md", "a" * 1000)
+        self.link("CLAUDE.md", "AGENTS.md")
+        self.commit()
+        self.assert_totals(1000)
+        self.assert_growth_blocked("AGENTS.md", 1300)
+
+    def test_target_outside_the_patterns_is_counted(self):
+        self.write("docs/rules.md", "r" * 1000)
+        self.link("CLAUDE.md", "docs/hop.md")  # 링크의 링크
+        self.link("docs/hop.md", "rules.md")
+        self.commit()
+        self.assert_totals(1000, ["CLAUDE.md"])
+        self.assert_growth_blocked("docs/rules.md", 1300)
+
+    def test_absolute_link_inside_the_repo(self):
+        self.write("docs/rules.md", "r" * 1000)
+        self.link("CLAUDE.md", os.path.join(self.repo, "docs", "rules.md"))
+        self.commit()
+        self.assert_totals(1000)
+
+    def test_linked_folder(self):
+        self.write("shared/team/x.md", "x" * 1000)
+        self.link(".claude/agents", "../shared")
+        self.commit()
+        self.assert_totals(1000)
+        self.assert_growth_blocked("shared/team/x.md", 1300)
+
+    def test_retargeting_a_link_to_a_bigger_file_is_blocked(self):
+        self.write("docs/small.md", "s" * 1000)
+        self.write("docs/big.md", "b" * 1300)
+        self.link("CLAUDE.md", "docs/small.md")
+        self.commit()
+        os.remove(os.path.join(self.repo, "CLAUDE.md"))
+        self.link("CLAUDE.md", "docs/big.md")
+        self.stage("CLAUDE.md")
+        self.assertIn("docs/big.md +1,300", tc.check_staged(self.repo, self.cfg)[0])
+
+    def test_outside_broken_and_looping_links_count_nothing_everywhere(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as outside:
+            outside.write("o" * 700)
+            outside.flush()
+            self.link("CLAUDE.md", outside.name)
+            self.link("AGENTS.md", "missing.md")
+            self.link(".claude/agents/loop.md", "loop.md")
+            self.link(".claude/agents/up", "..")
+            self.commit()
+            self.assert_totals(0)
+
+
 class MeasureAndRatchetTest(RepoCase):
     def test_over_status_and_exit(self):
         self.write("CLAUDE.md", "a" * 1300)

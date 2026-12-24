@@ -12,8 +12,8 @@
   }
 
 동작
-  --staged            커밋 게이트(종료 1 = 거부). 스테이징한 변경이 상시 로딩 파일에 닿았고, 인덱스 합계가
-                      상한을 넘으면서 마지막 커밋(HEAD)보다 늘었을 때만 막는다. 이미 상한을 넘은 상태에서 늘지 않는
+  --staged            커밋 게이트(종료 1 = 거부). 인덱스 합계가 상한을 넘으면서 마지막 커밋(HEAD)보다 늘었을 때만
+                      막는다(상시 로딩 파일에 닿지 않은 커밋은 합계가 같아 통과). 이미 상한을 넘은 상태에서 늘지 않는
                       커밋(줄이는 중인 커밋)은 통과한다.
   (없음)              지금 값과 상한을 견줘 표로 출력(초과가 있으면 종료 1)
   --ratchet           측정이 상한보다 낮은 항목의 상한을 그 값으로 내린다(올리지 않는다)
@@ -102,7 +102,7 @@ def _match_parts(parts, pats):
 
 
 def _matches(path, globs):
-    """git 이 준 경로용. 작업 트리(_expand)와 같은 파일을 골라야 게이트와 표의 합계가 같다."""
+    """git 목록에서 만든 경로용. 작업 트리(_expand)와 같은 파일을 골라야 게이트와 표의 합계가 같다."""
     return any(_match_parts(path.split("/"), posixpath.normpath(g).split("/")) for g in globs)
 
 
@@ -111,37 +111,99 @@ def _expand(repo, pattern):
 
 
 def worktree_sizes(repo, globs):
-    """{상대 경로: 바이트} 작업 트리 기준(세션이 실제로 읽는 것)."""
+    """{실제 파일의 상대 경로: 바이트} 작업 트리 기준(세션이 실제로 읽는 것).
+    링크는 대상 파일로 한 번만 세고, 저장소 밖을 가리키면 커밋에 내용이 없으므로 세지 않는다."""
+    root = os.path.realpath(repo)
     out = {}
     for g in globs:
         for p in _expand(repo, g):
             if os.path.isfile(p):
-                out[os.path.relpath(p, repo)] = os.path.getsize(p)
+                real = os.path.relpath(os.path.realpath(p), root)
+                if real != os.pardir and not real.startswith(os.pardir + os.sep):
+                    out[real] = os.path.getsize(p)
+    return out
+
+
+def _resolve(root, path, links):
+    """커밋 내용 안에서 링크를 끝까지 따라간 경로. 저장소 밖이거나 고리면 None."""
+    todo, done, hops = path.split("/"), [], 0
+    while todo:
+        part = todo.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not done:
+                return None
+            done.pop()
+            continue
+        target = links.get("/".join(done + [part]))
+        if target is None:
+            done.append(part)
+            continue
+        hops += 1
+        if hops > 40:
+            return None
+        if os.path.isabs(target):
+            target, done = os.path.relpath(os.path.realpath(target), root), []
+        todo = target.split("/") + todo
+    return "/".join(done)
+
+
+def _tree_sizes(repo, globs, entries):
+    """git 목록 [(mode, sha, 경로)] 을 작업 트리처럼 센다: 파일·폴더 링크를 따라가고 같은 파일은 한 번만."""
+    root = os.path.realpath(repo)
+    files, links, children = {}, {}, {}
+    for mode, sha, path in entries:
+        if mode == "160000":  # 서브모듈
+            continue
+        if mode == "120000":
+            links[path] = _git(repo, "cat-file", "blob", sha).decode("utf-8", "replace")
+        else:
+            files[path] = sha
+        parent = ""
+        for part in path.split("/"):
+            children.setdefault(parent, set()).add(part)
+            parent = posixpath.join(parent, part)
+    found = set()
+
+    def walk(seen_as, folder, inside):
+        for name in children.get(folder, ()):
+            shown = posixpath.join(seen_as, name)
+            real = _resolve(root, posixpath.join(folder, name), links)
+            if real in files:
+                if _matches(shown, globs):
+                    found.add(real)
+            elif real in children and real not in inside:  # 상위 폴더를 가리키는 링크는 다시 들어가지 않는다
+                walk(shown, real, inside | {real})
+
+    walk("", "", {""})
+    out = {}
+    for path in found:
+        size = _git(repo, "cat-file", "-s", files[path]).strip()
+        if size.isdigit():
+            out[path] = int(size)
     return out
 
 
 def head_sizes(repo, globs):
-    out = {}
-    for rec in _git(repo, "ls-tree", "-r", "-z", "-l", "HEAD").split(b"\0"):
+    entries = []
+    for rec in _git(repo, "ls-tree", "-r", "-z", "HEAD").split(b"\0"):
         meta, _, path = rec.decode("utf-8", "replace").partition("\t")
         parts = meta.split()
-        if path and len(parts) == 4 and parts[3].isdigit() and _matches(path, globs):
-            out[path] = int(parts[3])
-    return out
+        if path and len(parts) == 3:
+            entries.append((parts[0], parts[2], path))
+    return _tree_sizes(repo, globs, entries)
 
 
 def index_sizes(repo, globs):
     """이번에 커밋될 내용(인덱스)의 {경로: 바이트}."""
-    out = {}
+    entries = []
     for rec in _git(repo, "ls-files", "-s", "-z").split(b"\0"):
         meta, _, path = rec.decode("utf-8", "replace").partition("\t")
         parts = meta.split()
-        if not path or len(parts) != 3 or not _matches(path, globs):
-            continue
-        size = _git(repo, "cat-file", "-s", parts[1]).strip()
-        if size.isdigit():
-            out[path] = int(size)
-    return out
+        if path and len(parts) == 3:
+            entries.append((parts[0], parts[1], path))
+    return _tree_sizes(repo, globs, entries)
 
 
 def first_call_tokens():
@@ -186,9 +248,6 @@ def ratchet(cfg, rows):
 def check_staged(repo, cfg):
     """커밋 게이트: 위반 메시지 목록(비면 통과)."""
     globs = cfg["files"]
-    names = [n.decode("utf-8", "replace") for n in _git(repo, "diff", "--cached", "--name-only", "-z").split(b"\0") if n]
-    if not any(_matches(n, globs) for n in names):
-        return []
     ceil = cfg["ceilings"].get(K_FILES)
     if ceil is None:
         return []
