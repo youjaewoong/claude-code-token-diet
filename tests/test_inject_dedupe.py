@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import inject_dedupe as dd  # noqa: E402
 
@@ -28,7 +29,7 @@ class RenderTest(unittest.TestCase):
         out = dd.render("s1", self.blocks, self.cache)
         self.assertNotIn(self.blocks["rules"], out)
         self.assertEqual(len(out.splitlines()), 3)  # 블록 둘 + 빈 줄
-        self.assertIn("[rules] 변경 없음", out)
+        self.assertIn("[rules] unchanged (full text 1 turn ago)", out)
         self.assertLess(len(out), 100)
 
     def test_changed_block_is_full_again(self):
@@ -36,7 +37,7 @@ class RenderTest(unittest.TestCase):
         self.blocks["rules"] = "바뀐 규칙"
         out = dd.render("s1", self.blocks, self.cache)
         self.assertIn("바뀐 규칙", out)
-        self.assertIn("[style] 변경 없음", out)
+        self.assertIn("[style] unchanged", out)
 
     def test_full_every_n_turns(self):
         outs = [dd.render("s1", self.blocks, self.cache, every=3) for _ in range(7)]
@@ -75,7 +76,7 @@ class RenderTest(unittest.TestCase):
     def test_removed_block_is_announced(self):
         dd.render("s1", self.blocks, self.cache)
         out = dd.render("s1", {"style": self.blocks["style"]}, self.cache)
-        self.assertIn("[rules] 해제됨", out)
+        self.assertIn("[rules] removed", out)
 
     def test_reset_makes_next_turn_full(self):
         dd.render("s1", self.blocks, self.cache)
@@ -128,7 +129,7 @@ class MainTest(unittest.TestCase):
         _, first = self.run_hook(prompt)
         _, second = self.run_hook(prompt)
         self.assertIn("규칙 규칙", self.context(first))
-        self.assertIn("변경 없음", self.context(second))
+        self.assertIn("unchanged", self.context(second))
         rc, silent = self.run_hook({"hook_event_name": "PostCompact", "session_id": "abc"})
         self.assertEqual((rc, silent), (0, ""))
         _, third = self.run_hook(prompt)

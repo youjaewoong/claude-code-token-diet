@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import token_ceiling as tc  # noqa: E402
 
@@ -86,7 +87,7 @@ class StagedGateTest(RepoCase):
         self.stage("CLAUDE.md")
         out = io.StringIO()
         self.assertEqual(tc.main(["--repo", self.repo, "--staged"], out=out), 1)
-        self.assertIn("토큰 상한", out.getvalue())
+        self.assertIn("token ceiling:", out.getvalue())
         git(self.repo, "reset", "-q")  # 스테이징 해제
         self.assertEqual(tc.main(["--repo", self.repo, "--staged"], out=io.StringIO()), 0)
 
@@ -138,7 +139,7 @@ class MeasureAndRatchetTest(RepoCase):
         self.write("CLAUDE.md", "a" * 1300)
         out = io.StringIO()
         self.assertEqual(tc.main(["--repo", self.repo], out=out), 1)
-        self.assertIn("초과", out.getvalue())
+        self.assertIn("-> over", out.getvalue())
 
     def test_ratchet_lowers_but_never_raises(self):
         self.write("CLAUDE.md", "a" * 900)
@@ -152,10 +153,10 @@ class MeasureAndRatchetTest(RepoCase):
     def test_first_call_noise_is_tolerated(self):
         cfg = {"ceilings": {"first_call_tokens": 1000}, "first_call_noise_pct": 3}
         rows = tc.evaluate(cfg, {"first_call_tokens": 1029})
-        self.assertNotEqual(rows[0]["status"], "초과")
-        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": 1031})[0]["status"], "초과")
-        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": 900})[0]["status"], "하회")
-        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": None})[0]["status"], "측정불가")
+        self.assertNotEqual(rows[0]["status"], "over")
+        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": 1031})[0]["status"], "over")
+        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": 900})[0]["status"], "under")
+        self.assertEqual(tc.evaluate(cfg, {"first_call_tokens": None})[0]["status"], "unmeasured")
 
     def test_ratchet_ignores_failed_measurement(self):
         cfg = {"ceilings": {"first_call_tokens": 1000}}

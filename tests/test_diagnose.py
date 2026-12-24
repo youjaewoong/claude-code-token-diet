@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import context_report as cr  # noqa: E402
 import diagnose as dg  # noqa: E402
@@ -88,8 +89,8 @@ class ReportTest(Base):
     def test_unused_sorted_by_tokens(self):
         rows = self.report()["unused"]
         self.assertEqual([(r["kind"], r["name"], r["tokens"]) for r in rows],
-                         [("MCP 서버", "alpha", 5000), ("에이전트", "planner", 150), ("skill", "lint", 130),
-                          ("MCP 서버", "tiny", 100)])
+                         [("mcp_server", "alpha", 5000), ("agent", "planner", 150), ("skill", "lint", 130),
+                          ("mcp_server", "tiny", 100)])
 
     def test_used_items_are_not_recommended(self):
         names = {r["name"] for r in self.report()["unused"]}
@@ -124,8 +125,8 @@ class MainTest(Base):
     def test_text_output(self):
         rc, text = self.run_main()
         self.assertEqual(rc, 0)
-        for needle in ("현재 컨텍스트 합계: 50,000", "[범주별 토큰]", "[Memory files 파일별]", "| MCP 서버 | alpha | 도구 2개 | 5,000 |",
-                       "[바로 할 일 3개]", "1. MCP 서버 alpha"):
+        for needle in ("Current context total: 50,000", "[Tokens by category]", "[Memory files, per file]", "| MCP server | alpha | tools: 2 | 5,000 |",
+                       "[3 things to do first]", "1. Turn off MCP server alpha"):
             self.assertIn(needle, text)
 
     def test_json_output(self):

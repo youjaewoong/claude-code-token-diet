@@ -20,6 +20,7 @@ alias 는 못 본다. 진짜 방어선은 원격 저장소의 보호 브랜치 �
 """
 import argparse
 import json
+import os
 import re
 import shlex
 import sys
@@ -29,6 +30,19 @@ PREFIX_WORDS = ("sudo", "command", "env", "time", "nohup", "exec")
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
 OPERATORS = {";", "&&", "||", "|", "&", "(", ")", "<", ">", ">>"}
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
+
+
+def _force_push(detail):
+    return L("force push (%s)", "강제 push(%s)") % detail
+
+
+def _remote_delete(detail):
+    return L("remote branch delete (%s)", "원격 브랜치 삭제(%s)") % detail
 
 
 def tokenize(command):
@@ -69,21 +83,21 @@ def classify_push(args):
     reasons = []
     for a in args:
         if a == "--force" or a.startswith("--force-with-lease") or a == "--force-if-includes":
-            reasons.append("강제 push(%s)" % a)
+            reasons.append(_force_push(a))
         elif a in ("--delete", "--mirror"):
-            reasons.append("원격 브랜치 삭제/미러 push(%s)" % a)
+            reasons.append(L("remote branch delete or mirror push (%s)", "원격 브랜치 삭제/미러 push(%s)") % a)
         elif a.startswith("--"):
             continue
         elif a.startswith("-"):
             letters = _short_letters(a)
             if "f" in letters:
-                reasons.append("강제 push(%s)" % a)
+                reasons.append(_force_push(a))
             if "d" in letters:
-                reasons.append("원격 브랜치 삭제(%s)" % a)
+                reasons.append(_remote_delete(a))
         elif a.startswith("+"):
-            reasons.append("강제 push(+refspec %s)" % a)
+            reasons.append(_force_push("+refspec %s" % a))
         elif a.startswith(":") and len(a) > 1:
-            reasons.append("원격 브랜치 삭제(%s)" % a)
+            reasons.append(_remote_delete(a))
     return reasons
 
 
@@ -97,9 +111,9 @@ def classify_branch(args):
             letters |= _short_letters(a)
     force = "f" in letters or "--force" in longs
     if "D" in letters:
-        return ["로컬 브랜치 강제 삭제(-D)"]
+        return [L("local branch force delete (-D)", "로컬 브랜치 강제 삭제(-D)")]
     if ("d" in letters or "--delete" in longs) and force:
-        return ["로컬 브랜치 강제 삭제(--delete --force)"]
+        return [L("local branch force delete (--delete --force)", "로컬 브랜치 강제 삭제(--delete --force)")]
     return []
 
 
@@ -140,7 +154,8 @@ def classify(command, depth=0):
 
 
 def main(argv=None, stdin=None, stdout=None, stderr=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=L("PreToolUse hook: ask before git commands that cannot be undone.",
+                                                   "PreToolUse(Bash) 훅 예제: 되돌릴 수 없는 git 명령을 승인 없이 실행하지 못하게 한다."))
     ap.add_argument("--mode", choices=("ask", "deny"), default="ask")
     args = ap.parse_args(argv)
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
@@ -154,7 +169,8 @@ def main(argv=None, stdin=None, stdout=None, stderr=None):
     reasons = classify(command)
     if not reasons:
         return 0
-    message = "되돌릴 수 없는 git 동작입니다: %s. 대상 저장소·브랜치를 확인하고 승인하세요." % ", ".join(reasons)
+    message = L("This git command cannot be undone: %s. Check the repository and branch before approving.",
+                "되돌릴 수 없는 git 동작입니다: %s. 대상 저장소·브랜치를 확인하고 승인하세요.") % ", ".join(reasons)
     if args.mode == "deny":
         print(message, file=stderr)
         return 2

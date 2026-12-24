@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import connector_toggle as ct  # noqa: E402
 import context_report as cr  # noqa: E402
@@ -80,10 +81,10 @@ class NormJudgeTest(unittest.TestCase):
         self.assertNotEqual(td.norm("claude.ai Slack"), td.norm("claude.ai Gmail"))
 
     def test_judge_with_tolerance(self):
-        self.assertEqual(td.judge(1000, None, 300), ("첫 기록", None))
-        self.assertEqual(td.judge(1300, 1000, 300), ("정상", 300))   # 오차 이내
-        self.assertEqual(td.judge(1301, 1000, 300), ("회귀", 301))
-        self.assertEqual(td.judge(500, 1000, 300), ("정상", -500))
+        self.assertEqual(td.judge(1000, None, 300), ("first", None))
+        self.assertEqual(td.judge(1300, 1000, 300), ("ok", 300))   # 오차 이내
+        self.assertEqual(td.judge(1301, 1000, 300), ("regression", 301))
+        self.assertEqual(td.judge(500, 1000, 300), ("ok", -500))
 
 
 class HistoryTest(Base):
@@ -214,15 +215,15 @@ class MainTest(Base):
     def test_first_record_then_normal_then_regression(self):
         rc, text = self.run_main()
         self.assertEqual(rc, 0)
-        self.assertIn("첫 기록", text)
-        self.assertIn("호출 0건 MCP 서버", text)
+        self.assertIn("-> first record", text)
+        self.assertIn("MCP servers with 0 calls", text)
         rc, text = self.run_main()
-        self.assertEqual((rc, "정상" in text), (0, True))
+        self.assertEqual((rc, "-> ok" in text), (0, True))
         with open(self.hist, "w") as fp:
             fp.write(json.dumps({"total": 40000}) + "\n")
         rc, text = self.run_main()
         self.assertEqual(rc, 1)
-        self.assertIn("회귀", text)
+        self.assertIn("-> regression", text)
 
     def test_no_record_does_not_write(self):
         self.run_main("--no-record")
@@ -245,7 +246,7 @@ class MainTest(Base):
         rc, text = self.run_main("--apply", "--config", cfg, "--settings", settings, measure_fn=lambda: 1)
         self.assertEqual(rc, 2)
         self.assertFalse(os.path.exists(settings))
-        self.assertIn("믿을 수 없습니다", text)
+        self.assertIn("cannot be trusted", text)
 
     def test_apply_with_injected_measure(self):
         cfg, settings = self.path("c.json"), self.path("s.json")
@@ -256,14 +257,14 @@ class MainTest(Base):
         rc, text = self.run_main("--apply", "--config", cfg, "--settings", settings, "--projects-dir", self.path("proj"),
                                  measure_fn=lambda: 48000)
         self.assertEqual(rc, 0)
-        self.assertIn("남김: claude.ai Slack", text)
-        self.assertIn("되돌림: claude.ai Gmail", text)
+        self.assertIn("kept: claude.ai Slack", text)
+        self.assertIn("reverted: claude.ai Gmail", text)
         self.assertEqual(ct.parse_config(ct.load_json(cfg)), {"claude.ai Gmail": True, "claude.ai Slack": False})
 
     def test_json_output(self):
         rc, text = self.run_main("--json", "--no-record")
         data = json.loads(text)
-        self.assertEqual((data["total"], data["verdict"]), (50000, "첫 기록"))
+        self.assertEqual((data["total"], data["verdict"]), (50000, "first"))
 
 
 if __name__ == "__main__":

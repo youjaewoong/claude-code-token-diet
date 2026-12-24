@@ -38,6 +38,15 @@ DEFAULT_DAYS = 30
 NOT_CANDIDATE = ("free space", "autocompact buffer")
 
 
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
+
+
+def verdict_label(verdict):
+    return {"first": L("first record", "첫 기록"), "ok": L("ok", "정상"), "regression": L("regression", "회귀")}[verdict]
+
+
 def norm(name):
     """서버·커넥터 이름 비교용: 'claude.ai Slack' 과 'claude_ai_Slack' 을 같게 만든다."""
     return re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").lower()
@@ -79,11 +88,11 @@ def append_history(path, record):
 
 
 def judge(total, prev_total, tolerance):
-    """('첫 기록'|'정상'|'회귀', 변화량 또는 None)"""
+    """('first'|'ok'|'regression', 변화량 또는 None)"""
     if prev_total is None:
-        return "첫 기록", None
+        return "first", None
     delta = total - prev_total
-    return ("회귀" if delta > tolerance else "정상"), delta
+    return ("regression" if delta > tolerance else "ok"), delta
 
 
 _CMD = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
@@ -240,46 +249,51 @@ def measure_total(context_file=None):
 
 
 def render(total, prev_total, tolerance, verdict, delta, cands, usage_days, pruned):
-    lines = ["합계 %s 토큰" % format(total, ",")]
+    lines = [L("Total %s tokens", "합계 %s 토큰") % format(total, ",")]
     if prev_total is not None:
-        lines[0] += " (직전 %s, 변화 %+d, 허용 오차 %d)" % (format(prev_total, ","), delta, tolerance)
-    lines[0] += " -> " + verdict
+        lines[0] += L(" (previous %s, change %+d, tolerance %d)", " (직전 %s, 변화 %+d, 허용 오차 %d)") % (format(prev_total, ","), delta, tolerance)
+    lines[0] += " -> " + verdict_label(verdict)
     lines.append("")
-    lines.append("줄일 후보: 큰 범주")
-    for n, t in cands["categories"] or [("(없음)", 0)]:
+    none = L("(none)", "(없음)")
+    lines.append(L("Candidates: largest categories", "줄일 후보: 큰 범주"))
+    for n, t in cands["categories"] or [(none, 0)]:
         lines.append("  %s %s" % (n, format(t, ",")))
-    lines.append("줄일 후보: 최근 %d일 호출 0건 MCP 서버" % usage_days)
-    for s, c, t in cands["unused_servers"][:10] or [("(없음)", 0, 0)]:
-        lines.append("  %s (도구 %d, %s 토큰)" % (s, c, format(t, ",")))
+    lines.append(L("Candidates: MCP servers with 0 calls in %d days", "줄일 후보: 최근 %d일 호출 0건 MCP 서버") % usage_days)
+    for s, c, t in cands["unused_servers"][:10] or [(none, 0, 0)]:
+        lines.append(L("  %s (tools %d, %s tokens)", "  %s (도구 %d, %s 토큰)") % (s, c, format(t, ",")))
     if len(cands["unused_servers"]) > 10:
-        lines.append("  ... 외 %d개(--json 으로 전체)" % (len(cands["unused_servers"]) - 10))
-    for label, key in (("에이전트", "unused_agents"), ("skill", "unused_skills")):
+        lines.append(L("  ... %d more (--json shows all)", "  ... 외 %d개(--json 으로 전체)") % (len(cands["unused_servers"]) - 10))
+    for label, key in ((L("agents", "에이전트"), "unused_agents"), (L("skills", "skill"), "unused_skills")):
         items = cands[key][:5]
-        lines.append("줄일 후보: 최근 %d일 호출 0건 %s(보고만, 상위 5개)" % (usage_days, label))
-        for n, t in items or [("(없음)", 0)]:
-            lines.append("  %s (%s 토큰)" % (n, format(t, ",")))
+        lines.append(L("Candidates: %s with 0 calls in %d days (report only, top 5)",
+                       "줄일 후보: %s, 최근 %d일 호출 0건(보고만, 상위 5개)") % (label, usage_days))
+        for n, t in items or [(none, 0)]:
+            lines.append(L("  %s (%s tokens)", "  %s (%s 토큰)") % (n, format(t, ",")))
     if pruned is not None:
-        lines.append("--apply 결과")
+        lines.append(L("--apply results", "--apply 결과"))
         for n, b, a in pruned["kept"]:
-            lines.append("  남김: %s %s -> %s" % (n, format(b, ","), format(a, ",")))
+            lines.append(L("  kept: %s %s -> %s", "  남김: %s %s -> %s") % (n, format(b, ","), format(a, ",")))
         for n, b, a in pruned["reverted"]:
-            lines.append("  되돌림: %s (%s -> %s)" % (n, format(b, ","), "측정 실패" if a is None else format(a, ",")))
+            after = L("measurement failed", "측정 실패") if a is None else format(a, ",")
+            lines.append(L("  reverted: %s (%s -> %s)", "  되돌림: %s (%s -> %s)") % (n, format(b, ","), after))
         for n in pruned["skipped"]:
-            lines.append("  건너뜀: %s (connectors.json 에 없음·이미 OFF·시도 한도)" % n)
+            lines.append(L("  skipped: %s (not in connectors.json, already OFF, or round limit)",
+                           "  건너뜀: %s (connectors.json 에 없음·이미 OFF·시도 한도)") % n)
     return "\n".join(lines) + "\n"
 
 
 def main(argv=None, out=None, measure_fn=None):
     out = out or sys.stdout
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--context-file", help="저장한 /context 출력(없으면 claude -p /context 실행)")
+    ap = argparse.ArgumentParser(description=L("Measure /context, record it, flag regressions and list what to prune. Changes nothing without --apply.",
+                                                   "매일 재고, 회귀 허용 오차를 두고, 최대 N번 시도해서 줄이는 토큰 다이어트 회차."))
+    ap.add_argument("--context-file", help=L("saved /context output (default: run claude -p /context)", "저장한 /context 출력(없으면 claude -p /context 실행)"))
     ap.add_argument("--history", default=default_history())
-    ap.add_argument("--no-record", action="store_true", help="히스토리에 쓰지 않음")
-    ap.add_argument("--tolerance", type=int, default=DEFAULT_TOLERANCE, help="회귀로 보지 않을 증가 토큰(기본 %d)" % DEFAULT_TOLERANCE)
-    ap.add_argument("--max-rounds", type=int, default=DEFAULT_MAX_ROUNDS, help="--apply 시도 상한(기본 %d)" % DEFAULT_MAX_ROUNDS)
-    ap.add_argument("--usage-days", type=int, default=DEFAULT_DAYS, help="호출 기록을 볼 기간(기본 %d일)" % DEFAULT_DAYS)
-    ap.add_argument("--projects-dir", default=default_projects_dir(), help="세션 기록 폴더")
-    ap.add_argument("--apply", action="store_true", help="호출 0건 커넥터를 끄고 재측정")
+    ap.add_argument("--no-record", action="store_true", help=L("do not write to the history file", "히스토리에 쓰지 않음"))
+    ap.add_argument("--tolerance", type=int, default=DEFAULT_TOLERANCE, help=L("token growth not treated as a regression (default: %d)", "회귀로 보지 않을 증가 토큰(기본 %d)") % DEFAULT_TOLERANCE)
+    ap.add_argument("--max-rounds", type=int, default=DEFAULT_MAX_ROUNDS, help=L("maximum --apply attempts (default: %d)", "--apply 시도 상한(기본 %d)") % DEFAULT_MAX_ROUNDS)
+    ap.add_argument("--usage-days", type=int, default=DEFAULT_DAYS, help=L("days of call history to count (default: %d)", "호출 기록을 볼 기간(기본 %d일)") % DEFAULT_DAYS)
+    ap.add_argument("--projects-dir", default=default_projects_dir(), help=L("session log folder", "세션 기록 폴더"))
+    ap.add_argument("--apply", action="store_true", help=L("turn off zero-call connectors and re-measure", "호출 0건 커넥터를 끄고 재측정"))
     ap.add_argument("--config", default="connectors.json")
     ap.add_argument("--settings", default=ct.DEFAULT_SETTINGS)
     ap.add_argument("--json", action="store_true")
@@ -287,7 +301,8 @@ def main(argv=None, out=None, measure_fn=None):
 
     total, info = measure_total(args.context_file)
     if total is None:
-        print("오류: /context 합계를 읽지 못했습니다(claude 실행 실패이거나 출력 형식이 다름).", file=out)
+        print(L("error: could not read the /context total (claude failed or the output format differs).",
+                "오류: /context 합계를 읽지 못했습니다(claude 실행 실패이거나 출력 형식이 다름)."), file=out)
         return 2
     history = read_history(args.history)
     prev = history[-1]["total"] if history else None
@@ -301,8 +316,10 @@ def main(argv=None, out=None, measure_fn=None):
     pruned = None
     if args.apply:
         if not os.path.isdir(args.projects_dir) or not any(usage.values()):
-            print("오류: 세션 기록에서 호출이 하나도 보이지 않아 --apply 를 거부합니다"
-                  "(기록 폴더 %s 확인). 호출 0건 판정을 믿을 수 없습니다." % args.projects_dir, file=out)
+            print(L("error: refusing --apply because the session logs show no calls at all (check %s). "
+                    "Zero-call results cannot be trusted.",
+                    "오류: 세션 기록에서 호출이 하나도 보이지 않아 --apply 를 거부합니다"
+                    "(기록 폴더 %s 확인). 호출 0건 판정을 믿을 수 없습니다.") % args.projects_dir, file=out)
             return 2
         settings_path = os.path.expanduser(args.settings)
         measure = measure_fn or (lambda: measure_total(args.context_file)[0])
@@ -310,7 +327,7 @@ def main(argv=None, out=None, measure_fn=None):
         try:
             pruned = prune_connectors(names, os.path.expanduser(args.config), settings_path, measure, total, args.max_rounds)
         except ct.ConfigError as exc:
-            print("오류: %s" % exc, file=out)
+            print(L("error: %s", "오류: %s") % exc, file=out)
             return 2
     if args.json:
         print(json.dumps({"total": total, "previous": prev, "verdict": verdict, "delta": delta,
@@ -318,7 +335,7 @@ def main(argv=None, out=None, measure_fn=None):
                           "applied": pruned}, ensure_ascii=False, indent=1), file=out)
     else:
         out.write(render(total, prev, args.tolerance, verdict, delta, cands, args.usage_days, pruned))
-    return 1 if verdict == "회귀" else 0
+    return 1 if verdict == "regression" else 0
 
 
 if __name__ == "__main__":

@@ -9,12 +9,18 @@
 설정을 바꾸기 전후로 두 번 돌려 숫자를 비교하는 용도다. 출력은 마크다운 표.
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
 import sys
 
 _NUM = re.compile(r"^([\d][\d,]*(?:\.\d+)?)\s*([kKmM]?)$")
+
+
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
 
 
 def parse_tokens(text):
@@ -84,38 +90,40 @@ def fmt(n):
 def render(info):
     lines = []
     if info["total"] is not None:
-        lines.append("현재 컨텍스트 합계: %s 토큰" % fmt(info["total"]))
+        lines.append(L("Current context total: %s tokens", "현재 컨텍스트 합계: %s 토큰") % fmt(info["total"]))
         lines.append("")
-    lines += ["| 범주 | 토큰 |", "|---|---:|"]
+    lines += [L("| Category | Tokens |", "| 범주 | 토큰 |"), "|---|---:|"]
     for name, tokens in info["categories"]:
         lines.append("| %s | %s |" % (name, fmt(tokens)))
     if not info["categories"]:
-        lines.append("| (범주 표를 찾지 못함) | - |")
-    lines += ["", "| MCP 서버 | 도구 수 | 도구 토큰 합계 |", "|---|---:|---:|"]
+        lines.append(L("| (category table not found) | - |", "| (범주 표를 찾지 못함) | - |"))
+    lines += ["", L("| MCP server | Tools | Tool tokens |", "| MCP 서버 | 도구 수 | 도구 토큰 합계 |"), "|---|---:|---:|"]
     ranked = sorted(info["servers"].items(), key=lambda kv: (-kv[1][1], kv[0]))
     for server, (count, tokens) in ranked:
         lines.append("| %s | %d | %s |" % (server, count, fmt(tokens)))
     if not ranked:
-        lines.append("| (MCP 도구 없음) | 0 | 0 |")
+        lines.append(L("| (no MCP tools) | 0 | 0 |", "| (MCP 도구 없음) | 0 | 0 |"))
     else:
-        lines.append("| 합계 | %d | %s |" % (sum(v[0] for v in info["servers"].values()),
-                                            fmt(sum(v[1] for v in info["servers"].values()))))
+        lines.append(L("| Total | %d | %s |", "| 합계 | %d | %s |") % (
+            sum(v[0] for v in info["servers"].values()), fmt(sum(v[1] for v in info["servers"].values()))))
     return "\n".join(lines) + "\n"
 
 
 def run_claude():
     exe = shutil.which("claude")
     if not exe:
-        raise SystemExit("claude 실행 파일을 찾지 못했습니다. --input 으로 저장한 출력을 주세요.")
+        raise SystemExit(L("claude executable not found. Pass a saved output with --input.",
+                           "claude 실행 파일을 찾지 못했습니다. --input 으로 저장한 출력을 주세요."))
     proc = subprocess.run([exe, "-p", "/context"], capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
-        raise SystemExit("claude -p /context 실패(종료 코드 %d)" % proc.returncode)
+        raise SystemExit(L("claude -p /context failed (exit code %d)", "claude -p /context 실패(종료 코드 %d)") % proc.returncode)
     return proc.stdout
 
 
 def main(argv=None, stdout=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--input", help="저장한 /context 출력 파일, - 면 표준입력(생략하면 claude 를 직접 실행)")
+    ap = argparse.ArgumentParser(description=L("Turn `claude -p /context` output into tables of tokens per category and per MCP server.",
+                                                   "`claude -p /context` 출력을 읽어 범주별 토큰과 MCP 서버별 도구 토큰 합계를 표로 낸다."))
+    ap.add_argument("--input", help=L("saved /context output, - for stdin (default: run claude)", "저장한 /context 출력 파일, - 면 표준입력(생략하면 claude 를 직접 실행)"))
     args = ap.parse_args(argv)
     stdout = stdout or sys.stdout
     if args.input == "-":

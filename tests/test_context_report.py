@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ.pop("TOKEN_DIET_LANG", None)  # assertions below expect the default (English) output
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import context_report as cr  # noqa: E402
 
@@ -75,17 +76,17 @@ class ParseContextTest(unittest.TestCase):
 class RenderTest(unittest.TestCase):
     def test_table_text(self):
         out = cr.render(cr.parse_context(FAKE))
-        self.assertIn("현재 컨텍스트 합계: 46,600 토큰", out)
+        self.assertIn("Current context total: 46,600 tokens", out)
         self.assertIn("| System prompt | 2,700 |", out)
         self.assertIn("| beta | 1 | 4,200 |", out)
-        self.assertIn("| 합계 | 3 | 6,624 |", out)
+        self.assertIn("| Total | 3 | 6,624 |", out)
         # 토큰이 큰 서버가 먼저
         self.assertLess(out.index("| beta |"), out.index("| alpha |"))
 
     def test_empty_render_does_not_crash(self):
         out = cr.render(cr.parse_context(""))
-        self.assertIn("범주 표를 찾지 못함", out)
-        self.assertIn("MCP 도구 없음", out)
+        self.assertIn("category table not found", out)
+        self.assertIn("no MCP tools", out)
 
     def test_main_reads_file(self):
         with tempfile.TemporaryDirectory() as d:

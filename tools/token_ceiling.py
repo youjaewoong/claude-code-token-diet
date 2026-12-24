@@ -33,8 +33,22 @@ import sys
 
 CONFIG_NAME = ".token-ceiling.json"
 K_FILES, K_FIRST = "files_bytes", "first_call_tokens"
-LABELS = {K_FILES: "상시 로딩 파일 합계(B)", K_FIRST: "첫 호출 입력 토큰"}
 DEFAULT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/agents/**/*.md"]  # Claude Code 는 agents 하위 폴더도 읽는다
+
+
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
+
+
+def label(key):
+    return {K_FILES: L("Always-loaded files (B)", "상시 로딩 파일 합계(B)"),
+            K_FIRST: L("First-call input tokens", "첫 호출 입력 토큰")}.get(key, key)
+
+
+def status_label(status):
+    return {"over": L("over", "초과"), "under": L("under", "하회"), "equal": L("equal", "동일"),
+            "unmeasured": L("not measured", "측정불가")}[status]
 
 
 class ConfigError(Exception):
@@ -46,16 +60,17 @@ def load_config(path):
         with open(path, encoding="utf-8") as fp:
             cfg = json.load(fp)
     except FileNotFoundError:
-        raise ConfigError("설정 파일이 없습니다: %s (--init 으로 만들 수 있습니다)" % path)
+        raise ConfigError(L("config file not found: %s (create it with --init)",
+                            "설정 파일이 없습니다: %s (--init 으로 만들 수 있습니다)") % path)
     except ValueError as exc:
-        raise ConfigError("설정 JSON 을 읽지 못했습니다: %s (%s)" % (path, exc))
+        raise ConfigError(L("cannot read config JSON: %s (%s)", "설정 JSON 을 읽지 못했습니다: %s (%s)") % (path, exc))
     if (not isinstance(cfg, dict) or not isinstance(cfg.get("files"), list) or not cfg["files"]
             or not all(isinstance(g, str) for g in cfg["files"])):
-        raise ConfigError('"files" 는 글롭 문자열 목록이어야 합니다')
+        raise ConfigError(L('"files" must be a list of glob strings', '"files" 는 글롭 문자열 목록이어야 합니다'))
     ceilings = cfg.get("ceilings")
     if (not isinstance(ceilings, dict)
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in ceilings.values())):
-        raise ConfigError('"ceilings" 는 양수 값의 객체여야 합니다')
+        raise ConfigError(L('"ceilings" must be an object of positive numbers', '"ceilings" 는 양수 값의 객체여야 합니다'))
     return cfg
 
 
@@ -143,16 +158,16 @@ def first_call_tokens():
 
 
 def evaluate(cfg, measured):
-    """→ [{key,label,value,ceiling,status}]  상태: 초과 / 하회(래칫으로 내릴 수 있음) / 동일 / 측정불가.
+    """→ [{key,label,value,ceiling,status}]  상태: over / under(래칫으로 내릴 수 있음) / equal / unmeasured.
     첫 호출 토큰은 측정 잡음(first_call_noise_pct) 안이면 초과로 보지 않는다."""
     noise = float(cfg.get("first_call_noise_pct", 0))
     rows = []
     for key, ceil in cfg["ceilings"].items():
         value = measured.get(key)
         slack = ceil * noise / 100.0 if key == K_FIRST else 0
-        status = ("측정불가" if value is None else "초과" if value > ceil + slack
-                  else "하회" if value < ceil else "동일")
-        rows.append({"key": key, "label": LABELS.get(key, key), "value": value, "ceiling": ceil, "status": status})
+        status = ("unmeasured" if value is None else "over" if value > ceil + slack
+                  else "under" if value < ceil else "equal")
+        rows.append({"key": key, "label": label(key), "value": value, "ceiling": ceil, "status": status})
     return rows
 
 
@@ -181,40 +196,45 @@ def check_staged(repo, cfg):
     t_idx, t_head = sum(idx.values()), sum(head.values())
     if t_idx > ceil and t_idx > t_head:
         grew = sorted(((idx[p] - head.get(p, 0), p) for p in idx if idx[p] > head.get(p, 0)), reverse=True)[:3]
-        return ["상시 로딩 파일 합계 %s B 가 상한 %s B 를 넘고 마지막 커밋(%s B)보다 %s B 늘었습니다(늘어난 파일: %s). "
-                "같은 커밋에서 다른 곳을 그만큼 줄이거나 규칙을 더하지 마세요." % (
+        message = L("always-loaded files total %s B, over the ceiling of %s B; last commit was %s B (+%s B). "
+                    "Grew: %s. Trim as much elsewhere in this commit, or do not add the rule.",
+                    "상시 로딩 파일 합계 %s B 가 상한 %s B 를 넘고 마지막 커밋(%s B)보다 %s B 늘었습니다(늘어난 파일: %s). "
+                    "같은 커밋에서 다른 곳을 그만큼 줄이거나 규칙을 더하지 마세요.")
+        return [message % (
                     format(t_idx, ","), format(ceil, ","), format(t_head, ","), format(t_idx - t_head, ","),
                     ", ".join("%s +%s" % (p, format(d, ",")) for d, p in grew))]
     return []
 
 
 def format_rows(rows):
-    return "\n".join("%-26s %s / 상한 %s -> %s" % (
-        r["label"], "-" if r["value"] is None else format(int(r["value"]), ","), format(int(r["ceiling"]), ","), r["status"])
-        for r in rows)
+    return "\n".join(L("%-26s %s / ceiling %s -> %s", "%-26s %s / 상한 %s -> %s") % (
+        r["label"], "-" if r["value"] is None else format(int(r["value"]), ","), format(int(r["ceiling"]), ","),
+        status_label(r["status"])) for r in rows)
 
 
 def main(argv=None, out=None, first_call_fn=first_call_tokens):
     out = out or sys.stdout
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--repo", default=".", help="저장소 폴더(기본 현재 폴더)")
-    ap.add_argument("--config", help="설정 파일(기본 <repo>/%s)" % CONFIG_NAME)
-    ap.add_argument("--staged", action="store_true", help="커밋 게이트")
-    ap.add_argument("--ratchet", action="store_true", help="낮출 수 있는 상한을 내린다")
-    ap.add_argument("--first-call", action="store_true", help="첫 호출 토큰도 잰다(claude -p 1회)")
-    ap.add_argument("--init", action="store_true", help="현재 값으로 설정 파일 생성")
+    ap = argparse.ArgumentParser(description=L("Size ceiling for the files Claude Code loads every session: block commits that grow past it, lower it as they shrink.",
+                                                   "토큰 상한 래칫: 매 세션 읽히는 파일의 크기를 상한으로 고정하고, 늘리는 커밋은 막고, 줄어든 만큼 상한을 내린다."))
+    ap.add_argument("--repo", default=".", help=L("repository folder (default: current folder)", "저장소 폴더(기본 현재 폴더)"))
+    ap.add_argument("--config", help=L("config file (default: <repo>/%s)", "설정 파일(기본 <repo>/%s)") % CONFIG_NAME)
+    ap.add_argument("--staged", action="store_true", help=L("commit gate for pre-commit", "커밋 게이트"))
+    ap.add_argument("--ratchet", action="store_true", help=L("lower ceilings that are now too generous", "낮출 수 있는 상한을 내린다"))
+    ap.add_argument("--first-call", action="store_true", help=L("also measure first-call tokens (one claude -p call)", "첫 호출 토큰도 잰다(claude -p 1회)"))
+    ap.add_argument("--init", action="store_true", help=L("create the config file from current sizes", "현재 값으로 설정 파일 생성"))
     args = ap.parse_args(argv)
     repo = os.path.abspath(args.repo)
     path = args.config or os.path.join(repo, CONFIG_NAME)
 
     if args.init:
         if os.path.exists(path):
-            print("이미 있습니다: %s (덮어쓰지 않음)" % path, file=out)
+            print(L("already exists: %s (not overwritten)", "이미 있습니다: %s (덮어쓰지 않음)") % path, file=out)
             return 2
         files = [g for g in DEFAULT_FILES if _expand(repo, g)] or ["CLAUDE.md"]
         total = sum(worktree_sizes(repo, files).values())
         if total <= 0:
-            print("상시 로딩 파일을 찾지 못했습니다. %s 의 files 를 직접 적어 만드세요." % CONFIG_NAME, file=out)
+            print(L("no always-loaded files found. Create %s and list them under \"files\".",
+                    "상시 로딩 파일을 찾지 못했습니다. %s 의 files 를 직접 적어 만드세요.") % CONFIG_NAME, file=out)
             return 2
         ceilings = {K_FILES: total}
         if args.first_call:
@@ -222,18 +242,18 @@ def main(argv=None, out=None, first_call_fn=first_call_tokens):
             if tokens:
                 ceilings[K_FIRST] = tokens
         save_config(path, {"files": files, "ceilings": ceilings, "first_call_noise_pct": 3})
-        print("만들었습니다: %s (%s)" % (path, ", ".join("%s=%s" % kv for kv in ceilings.items())), file=out)
+        print(L("created: %s (%s)", "만들었습니다: %s (%s)") % (path, ", ".join("%s=%s" % kv for kv in ceilings.items())), file=out)
         return 0
 
     try:
         cfg = load_config(path)
     except ConfigError as exc:
-        print("오류: %s" % exc, file=out)
+        print(L("error: %s", "오류: %s") % exc, file=out)
         return 2
     if args.staged:
         problems = check_staged(repo, cfg)
         for p in problems:
-            print("토큰 상한: " + p, file=out)
+            print(L("token ceiling: ", "토큰 상한: ") + p, file=out)
         return 1 if problems else 0
 
     measured = {K_FILES: sum(worktree_sizes(repo, cfg["files"]).values()) or None}
@@ -246,8 +266,8 @@ def main(argv=None, out=None, first_call_fn=first_call_tokens):
         if changed:
             save_config(path, cfg)
         for key, old, new in changed:
-            print("상한 내림: %s %s -> %s" % (key, format(int(old), ","), format(new, ",")), file=out)
-    return 1 if any(r["status"] == "초과" for r in rows) else 0
+            print(L("ceiling lowered: %s %s -> %s", "상한 내림: %s %s -> %s") % (key, format(int(old), ","), format(new, ",")), file=out)
+    return 1 if any(r["status"] == "over" for r in rows) else 0
 
 
 if __name__ == "__main__":

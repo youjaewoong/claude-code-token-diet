@@ -28,6 +28,15 @@ CLAUDE_MD_MAX_LINES = 200
 TABLE_LIMIT = 15
 
 
+def L(en, ko):
+    """English by default, Korean when TOKEN_DIET_LANG=ko."""
+    return ko if os.environ.get("TOKEN_DIET_LANG") == "ko" else en
+
+
+def kind_label(kind):
+    return {"mcp_server": L("MCP server", "MCP 서버"), "agent": L("agent", "에이전트"), "skill": "skill"}[kind]
+
+
 def count_lines(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as fp:
@@ -55,10 +64,11 @@ def unused_rows(info, usage):
     rows = []
     for server, (count, tokens) in info["servers"].items():
         if usage["mcp"].get(td.norm(server), 0) == 0:
-            rows.append({"kind": "MCP 서버", "name": server, "tokens": tokens, "detail": "도구 %d개" % count})
+            rows.append({"kind": "mcp_server", "name": server, "tokens": tokens,
+                         "detail": L("tools: %d", "도구 %d개") % count})
     for name, tokens in info["agents"].items():
         if usage["agent"].get(name.lower(), 0) == 0:
-            rows.append({"kind": "에이전트", "name": name, "tokens": tokens, "detail": ""})
+            rows.append({"kind": "agent", "name": name, "tokens": tokens, "detail": ""})
     for name, tokens in info["skills"].items():
         if usage["skill"].get(name.lower(), 0) == 0:
             rows.append({"kind": "skill", "name": name, "tokens": tokens, "detail": ""})
@@ -69,22 +79,28 @@ def unused_rows(info, usage):
 def pick_actions(rows, warnings, days, limit=3):
     """큰 절감 순서로 바로 할 일 문장 → [(토큰, 문장)]"""
     actions = []
-    servers = [r for r in rows if r["kind"] == "MCP 서버"]
+    servers = [r for r in rows if r["kind"] == "mcp_server"]
     for r in servers[:3]:
-        actions.append((r["tokens"], "MCP 서버 %s 를 끈다(최근 %d일 호출 0건, 정의 약 %s 토큰): "
-                        "connectors.json 에 OFF 로 적고 `python3 tools/connector_toggle.py --apply`" % (
-                            r["name"], days, format(r["tokens"], ","))))
-    for kind, label, how in (("에이전트", "에이전트", "정의 파일을 지우거나 비슷한 것끼리 합친다"),
-                             ("skill", "skill", "settings 의 skillOverrides 에 \"user-invocable-only\" 로 숨긴다")):
+        text = L("Turn off MCP server %s (0 calls in %d days, definitions about %s tokens): "
+                 "set it OFF in connectors.json and run `python3 tools/connector_toggle.py --apply`",
+                 "MCP 서버 %s 를 끈다(최근 %d일 호출 0건, 정의 약 %s 토큰): "
+                 "connectors.json 에 OFF 로 적고 `python3 tools/connector_toggle.py --apply`")
+        actions.append((r["tokens"], text % (r["name"], days, format(r["tokens"], ","))))
+    for kind, how in (("agent", L("delete the definition files or merge similar ones", "정의 파일을 지우거나 비슷한 것끼리 합친다")),
+                      ("skill", L("hide them with \"user-invocable-only\" under skillOverrides in settings",
+                                  "settings 의 skillOverrides 에 \"user-invocable-only\" 로 숨긴다"))):
         group = [r for r in rows if r["kind"] == kind]
         if group:
             total = sum(r["tokens"] for r in group)
-            names = ", ".join(r["name"] for r in group[:3]) + (" 외" if len(group) > 3 else "")
-            actions.append((total, "호출 0건 %s %d개(%s)를 정리한다(약 %s 토큰): %s" % (
-                label, len(group), names, format(total, ","), how)))
+            names = ", ".join(r["name"] for r in group[:3]) + (L(", ...", " 외") if len(group) > 3 else "")
+            text = L("Clean up unused %s entries: %d (%s), about %s tokens. To do it, %s",
+                     "호출 0건 %s %d개(%s)를 정리한다(약 %s 토큰): %s")
+            actions.append((total, text % (kind_label(kind), len(group), names, format(total, ","), how)))
     for path, lines, tokens in warnings:
-        actions.append((tokens or 0, "%s 가 %d줄이다(권장 %d줄 이하): 모델이 이미 아는 규칙을 빼고 근거는 별도 문서로 옮긴다" % (
-            path, lines, CLAUDE_MD_MAX_LINES)))
+        text = L("%s has %d lines (aim for %d or fewer): drop rules the model already follows and move the reasons "
+                 "to a linked doc",
+                 "%s 가 %d줄이다(권장 %d줄 이하): 모델이 이미 아는 규칙을 빼고 근거는 별도 문서로 옮긴다")
+        actions.append((tokens or 0, text % (path, lines, CLAUDE_MD_MAX_LINES)))
     actions.sort(key=lambda a: -a[0])
     return actions[:limit]
 
@@ -109,64 +125,72 @@ def build_report(info, usage, days, extra_claude_md=()):
 def render(report):
     out = []
     if report["total"] is not None:
-        out.append("현재 컨텍스트 합계: %s 토큰" % format(report["total"], ","))
+        out.append(L("Current context total: %s tokens", "현재 컨텍스트 합계: %s 토큰") % format(report["total"], ","))
     out.append("")
-    out.append("[범주별 토큰]")
+    out.append(L("[Tokens by category]", "[범주별 토큰]"))
     for c in report["categories"]:
         out.append("  %-26s %s" % (c["name"], format(c["tokens"], ",")))
     if report["memory_files"]:
         out.append("")
-        out.append("[Memory files 파일별]")
+        out.append(L("[Memory files, per file]", "[Memory files 파일별]"))
         for m in sorted(report["memory_files"], key=lambda m: -m["tokens"]):
-            out.append("  %-8s %s 토큰  %s" % (m["type"], format(m["tokens"], ","), m["path"]))
+            out.append(L("  %-8s %s tokens  %s", "  %-8s %s 토큰  %s") % (m["type"], format(m["tokens"], ","), m["path"]))
     out.append("")
-    out.append("[최근 %d일 호출 0건: 끄면 줄어드는 토큰 큰 순서]" % report["days"])
-    out.append("| 종류 | 이름 | 상세 | 줄일 수 있는 토큰 |")
+    out.append(L("[0 calls in the last %d days, largest first]", "[최근 %d일 호출 0건: 끄면 줄어드는 토큰 큰 순서]") % report["days"])
+    out.append(L("| Kind | Name | Detail | Tokens you could save |", "| 종류 | 이름 | 상세 | 줄일 수 있는 토큰 |"))
     out.append("|---|---|---|---:|")
     shown = report["unused"][:TABLE_LIMIT]
     for r in shown:
-        out.append("| %s | %s | %s | %s |" % (r["kind"], r["name"], r["detail"], format(r["tokens"], ",")))
+        out.append("| %s | %s | %s | %s |" % (kind_label(r["kind"]), r["name"], r["detail"], format(r["tokens"], ",")))
     if not shown:
-        out.append("| (없음) | | | 0 |")
+        out.append(L("| (none) | | | 0 |", "| (없음) | | | 0 |"))
     rest = report["unused"][TABLE_LIMIT:]
     if rest:
-        out.append("| 외 %d개 | | | %s |" % (len(rest), format(sum(r["tokens"] for r in rest), ",")))
-    out.append("0건 항목 합계: 약 %s 토큰(정의 크기 기준 상한, 지연 로드 도구는 실제 절감이 더 작을 수 있음)" % format(report["unused_total_tokens"], ","))
+        out.append(L("| %d more | | | %s |", "| 외 %d개 | | | %s |") % (len(rest), format(sum(r["tokens"] for r in rest), ",")))
+    out.append(L("Unused total: about %s tokens (upper bound from definition sizes; deferred tools save less)",
+                 "0건 항목 합계: 약 %s 토큰(정의 크기 기준 상한, 지연 로드 도구는 실제 절감이 더 작을 수 있음)")
+               % format(report["unused_total_tokens"], ","))
     for w in report["claude_md_warnings"]:
         out.append("")
-        out.append("경고: %s 가 %d줄입니다(%d줄 초과)." % (w["path"], w["lines"], CLAUDE_MD_MAX_LINES))
+        out.append(L("Warning: %s has %d lines (more than %d).", "경고: %s 가 %d줄입니다(%d줄 초과).") % (w["path"], w["lines"], CLAUDE_MD_MAX_LINES))
     out.append("")
-    out.append("[바로 할 일 3개]")
+    out.append(L("[3 things to do first]", "[바로 할 일 3개]"))
     if report["actions"]:
         for i, a in enumerate(report["actions"], 1):
             out.append("%d. %s" % (i, a["text"]))
     else:
-        out.append("1. 지금 호출 0건이거나 큰 항목이 없습니다. --days 를 늘려 다시 보세요.")
+        out.append(L("1. No unused or oversized items right now. Try a longer window with --days.",
+                     "1. 지금 호출 0건이거나 큰 항목이 없습니다. --days 를 늘려 다시 보세요."))
     return "\n".join(out) + "\n"
 
 
 def main(argv=None, out=None):
     out = out or sys.stdout
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--context-file", help="저장한 /context 출력(없으면 claude -p /context 실행)")
-    ap.add_argument("--projects-dir", default=td.default_projects_dir(), help="세션 기록 폴더")
-    ap.add_argument("--days", type=int, default=td.DEFAULT_DAYS, help="호출 기록을 볼 기간(기본 %d일)" % td.DEFAULT_DAYS)
+    ap = argparse.ArgumentParser(description=L("Read-only diagnosis: unused MCP servers, skills and agents ranked by tokens.",
+                                                   "내 Claude Code 환경 진단: 어디서 토큰을 줄일 수 있는지 한 번에 보여 준다. 읽기 전용."))
+    ap.add_argument("--context-file", help=L("saved /context output (default: run claude -p /context)", "저장한 /context 출력(없으면 claude -p /context 실행)"))
+    ap.add_argument("--projects-dir", default=td.default_projects_dir(), help=L("session log folder", "세션 기록 폴더"))
+    ap.add_argument("--days", type=int, default=td.DEFAULT_DAYS, help=L("days of call history to count (default: %d)", "호출 기록을 볼 기간(기본 %d일)") % td.DEFAULT_DAYS)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     total, info = td.measure_total(args.context_file)
     if info is None or total is None:
-        print("오류: /context 를 읽지 못했습니다(claude 실행 실패이거나 출력 형식이 다름).", file=out)
+        print(L("error: could not read /context (claude failed or the output format differs).",
+                "오류: /context 를 읽지 못했습니다(claude 실행 실패이거나 출력 형식이 다름)."), file=out)
         return 2
     if not os.path.isdir(args.projects_dir):
-        print("경고: 세션 기록 폴더가 없어 호출 수를 세지 못했습니다(%s). 표는 비어 있습니다." % args.projects_dir, file=sys.stderr)
+        print(L("warning: no session log folder, so calls were not counted (%s). The table is empty.",
+                "경고: 세션 기록 폴더가 없어 호출 수를 세지 못했습니다(%s). 표는 비어 있습니다.") % args.projects_dir, file=sys.stderr)
         usage = {"mcp": {}, "agent": {}, "skill": {}}
         info_for_unused = dict(info, servers={}, agents={}, skills={})
     else:
         usage = td.scan_usage(args.projects_dir, args.days)
         info_for_unused = info
         if not any(usage.values()):
-            print("경고: 최근 %d일 세션 기록에서 호출이 하나도 보이지 않습니다. 0건 목록을 믿기 어렵습니다." % args.days, file=sys.stderr)
+            print(L("warning: no calls at all in the last %d days of session logs. Do not trust the unused list.",
+                    "경고: 최근 %d일 세션 기록에서 호출이 하나도 보이지 않습니다. 0건 목록을 믿기 어렵습니다.") % args.days,
+                  file=sys.stderr)
     report = build_report(info_for_unused, usage, args.days, [os.path.join(os.getcwd(), "CLAUDE.md")])
     report["servers"] = [{"name": s, "tools": c, "tokens": t, "calls": usage["mcp"].get(td.norm(s), 0)}
                          for s, (c, t) in sorted(info["servers"].items(), key=lambda kv: -kv[1][1])]
