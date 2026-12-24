@@ -207,6 +207,13 @@ class SymlinkTest(RepoCase):
         self.commit()
         self.assert_totals(0)
 
+    def test_link_that_leaves_the_repo_and_comes_back(self):
+        self.write("docs/rules.md", "r" * 1000)
+        self.link("CLAUDE.md", os.path.join("..", os.path.basename(self.repo), "docs", "rules.md"))
+        self.commit()
+        self.assert_totals(1000)
+        self.assert_growth_blocked("docs/rules.md", 1300)
+
     def test_retargeting_a_link_to_a_bigger_file_is_blocked(self):
         self.write("docs/small.md", "s" * 1000)
         self.write("docs/big.md", "b" * 1300)
